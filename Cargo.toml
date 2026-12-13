@@ -1,0 +1,29 @@
+[workspace]
+members = ["crates/*"]
+resolver = "3"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+# Minimo richiesto da Slint 1.19.
+rust-version = "1.95"
+publish = false
+
+[workspace.dependencies]
+player-core = { path = "crates/player-core" }
+thiserror = "2.0.21"
+tokio = { version = "1.54", default-features = false }
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+
+[workspace.lints.cargo]
+# librespot e rspotify sono già dichiarati, così la build li verifica su entrambi
+# gli OS, ma il codice che li usa arriva nelle Fasi 2 e 4. Poi togliere questa riga.
+unused_dependencies = "allow"
+
+[profile.release]
+# Binario più piccolo: ottimizza tra crate diversi e rimuove i simboli.
+lto = "thin"
+codegen-units = 1
+strip = true

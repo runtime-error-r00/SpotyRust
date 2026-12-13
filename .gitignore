@@ -1,0 +1,7 @@
+/target/
+
+# Credenziali e config locali: vivono nella cartella utente, mai nel repo.
+.env
+.env.*
+credentials.json
+*.token
