@@ -1,0 +1,21 @@
+[package]
+name = "backend-librespot"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+# Solo i sotto-crate necessari: `librespot` intero porterebbe anche Connect e mDNS.
+[dependencies]
+librespot-core = "0.8.0"
+librespot-oauth = "0.8.0"
+librespot-playback = "0.8.0"
+player-core.workspace = true
+
+# Non usato da noi: vergen 9.1 rompe la compilazione di librespot-core 0.8.0.
+# Da togliere quando esce una versione di librespot che lo corregge.
+[build-dependencies]
+vergen = { version = "=9.0.6", default-features = false }
