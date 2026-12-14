@@ -38,7 +38,8 @@ impl LibrespotPlayer {
             ..PlayerConfig::default()
         };
         let engine = Engine::new(config, session, mixer.get_soft_volume(), move || {
-            sink(None, AudioFormat::default())
+            // F32 è il formato nativo di Windows: con S16 librespot deve ripiegare.
+            sink(None, AudioFormat::F32)
         });
         tokio::spawn(events::forward(engine.get_player_event_channel(), events));
         Ok(Self { engine, mixer })
