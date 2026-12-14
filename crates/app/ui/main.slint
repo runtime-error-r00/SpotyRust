@@ -1,12 +1,25 @@
 import { Button, LineEdit, Spinner, VerticalBox, HorizontalBox } from "std-widgets.slint";
 
-export enum Screen { connecting, login, player }
+export enum Screen { connecting, setup, player }
 
-// Schermata di prova della Fase 2: layout e palette arrivano con la Fase 3.
+component Note inherits Text {
+    color: #a0a0ab;
+    wrap: word-wrap;
+}
+
+component Heading inherits Text {
+    font-size: 16px;
+    font-weight: 600;
+}
+
+// Schermate di prova della Fase 2: layout e palette arrivano con la Fase 3.
 export component MainWindow inherits Window {
     in property <Screen> screen: Screen.connecting;
-    in property <bool> waiting-browser;
+    in property <string> message: "Avvio...";
     in property <string> error;
+
+    in property <bool> has-key;
+    in property <string> soloist-dir;
 
     in property <string> track;
     in property <string> position: "0:00";
@@ -15,7 +28,11 @@ export component MainWindow inherits Window {
     in property <bool> loading;
     in property <bool> playing;
 
-    callback login();
+    callback open-download-page();
+    callback open-soloist-dir();
+    callback open-key-page();
+    callback use-soloist(string);
+    callback use-librespot();
     callback play-track(string);
     callback toggle-play();
 
@@ -23,7 +40,7 @@ export component MainWindow inherits Window {
     preferred-width: 1100px;
     preferred-height: 720px;
     min-width: 640px;
-    min-height: 420px;
+    min-height: 560px;
     background: #121216;
 
     VerticalLayout {
@@ -33,21 +50,57 @@ export component MainWindow inherits Window {
             alignment: center;
 
             VerticalBox {
-                width: 520px;
+                width: 560px;
                 spacing: 16px;
 
                 if root.screen == Screen.connecting: VerticalBox {
+                    spacing: 16px;
                     Spinner { indeterminate: true; }
                     Text {
-                        text: root.waiting-browser ? "Completa l'accesso nel browser" : "Connessione a Spotify...";
+                        text: root.message;
+                        wrap: word-wrap;
                         horizontal-alignment: center;
                     }
                 }
 
-                if root.screen == Screen.login: Button {
-                    text: "Accedi con Spotify";
-                    primary: true;
-                    clicked => { root.login(); }
+                if root.screen == Screen.setup: VerticalBox {
+                    spacing: 10px;
+
+                    Heading { text: "1. Scarica Soloist"; }
+                    Note { text: "È il player ufficiale di Spotify. Scarica la versione per il tuo sistema ed estrai l'archivio in:"; }
+                    Text { text: root.soloist-dir; wrap: word-wrap; }
+                    HorizontalBox {
+                        padding: 0;
+                        alignment: start;
+                        Button { text: "Pagina di download"; clicked => { root.open-download-page(); } }
+                        Button { text: "Apri cartella"; clicked => { root.open-soloist-dir(); } }
+                    }
+
+                    Rectangle { height: 8px; }
+                    Heading { text: "2. Crea la tua API key"; }
+                    Note { text: "Serve Spotify Premium. La chiave è personale e resta su questo computer."; }
+                    HorizontalBox {
+                        padding: 0;
+                        key := LineEdit {
+                            horizontal-stretch: 1;
+                            input-type: password;
+                            placeholder-text: root.has-key ? "Già salvata: lascia vuoto per tenerla" : "Incolla qui la API key";
+                            accepted(text) => { root.use-soloist(text); }
+                        }
+                        Button { text: "Crea chiave"; clicked => { root.open-key-page(); } }
+                    }
+
+                    Rectangle { height: 8px; }
+                    Button {
+                        text: "Continua";
+                        primary: true;
+                        enabled: root.has-key || key.text != "";
+                        clicked => { root.use-soloist(key.text); }
+                    }
+                    Button {
+                        text: "Usa librespot: solo login, ma non suona con molti account recenti";
+                        clicked => { root.use-librespot(); }
+                    }
                 }
 
                 if root.screen == Screen.player: VerticalBox {

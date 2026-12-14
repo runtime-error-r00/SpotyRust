@@ -1,0 +1,317 @@
+//! Dialogo con il WebSocket di Soloist.
+
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use futures_util::{SinkExt, StreamExt};
+use player_core::{EndReason, EventSender, PlayerEvent, TrackUri};
+use tokio::{
+    net::TcpStream,
+    sync::mpsc,
+    time::{MissedTickBehavior, interval},
+};
+use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, tungstenite::Message};
+
+use crate::{
+    SoloistError,
+    protocol::{Command, Event},
+    state::State,
+};
+
+pub type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
+
+const POSITION_INTERVAL: Duration = Duration::from_secs(1);
+
+/// Comandi dell'app, prima della traduzione per Soloist.
+#[derive(Debug)]
+pub enum Request {
+    Load(TrackUri, Duration),
+    Play(TrackUri),
+    Pause,
+    Resume,
+    Seek(Duration),
+    Stop,
+    Volume(u16),
+}
+
+pub async fn open(port: u16) -> Result<Socket, SoloistError> {
+    tokio_tungstenite::connect_async(format!("ws://127.0.0.1:{port}"))
+        .await
+        .map(|(socket, _)| socket)
+        .map_err(|e| SoloistError::Connection(e.to_string()))
+}
+
+/// Soloist invia lo stato dell'accesso appena ci si connette e a ogni cambiamento.
+pub async fn wait_for_login(
+    socket: &mut Socket,
+    on_pairing: impl FnOnce(),
+) -> Result<(), SoloistError> {
+    let mut on_pairing = Some(on_pairing);
+    while let Some(event) = next_event(socket).await {
+        match event {
+            Event::AuthState { logged_in: true } => return Ok(()),
+            Event::AuthState { logged_in: false } => {
+                if let Some(on_pairing) = on_pairing.take() {
+                    on_pairing();
+                }
+            }
+            _ => {}
+        }
+    }
+    Err(SoloistError::Connection("connessione chiusa".to_owned()))
+}
+
+/// Termina quando il `SoloistPlayer` viene distrutto o Soloist si chiude.
+pub async fn run(
+    mut socket: Socket,
+    mut requests: mpsc::UnboundedReceiver<Request>,
+    events: EventSender,
+) {
+    let mut session = Session {
+        state: State::new(Instant::now()),
+        loaded: None,
+        seek_on_start: None,
+    };
+    let mut ticks = interval(POSITION_INTERVAL);
+    ticks.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    let mut commands = vec![Command::GetState];
+    let mut connected = true;
+
+    while connected {
+        for command in commands.drain(..) {
+            if let Err(e) = send(&mut socket, &command).await {
+                log::error!("comando {command:?} non inviato: {e}");
+            }
+        }
+        let mut out = vec![];
+        tokio::select! {
+            request = requests.recv() => match request {
+                Some(request) => session.request(request, &mut commands, &mut out),
+                None => return,
+            },
+            event = next_event(&mut socket) => match event {
+                Some(event) => session.event(event, &mut commands, &mut out),
+                None => {
+                    connected = false;
+                    out = session.state.close(EndReason::Failed, Instant::now());
+                    out.push(PlayerEvent::Error {
+                        track: None,
+                        message: "Soloist si è chiuso: riavvia l'app".to_owned(),
+                    });
+                }
+            },
+            _ = ticks.tick() => session.state.tick(Instant::now(), &mut out),
+        }
+        for event in out {
+            if events.send(event).is_err() {
+                return;
+            }
+        }
+    }
+}
+
+struct Session {
+    state: State,
+    /// Brano preparato con `load`: Soloist sa solo avviarlo subito, quindi glielo
+    /// chiediamo alla ripresa.
+    loaded: Option<(TrackUri, Duration)>,
+    /// Posizione da raggiungere appena parte il brano indicato.
+    seek_on_start: Option<(TrackUri, Duration)>,
+}
+
+impl Session {
+    fn request(
+        &mut self,
+        request: Request,
+        commands: &mut Vec<Command>,
+        out: &mut Vec<PlayerEvent>,
+    ) {
+        let now = Instant::now();
+        match request {
+            Request::Load(track, position) => {
+                self.silence(commands);
+                out.extend(self.state.close(EndReason::Skipped, now));
+                out.push(PlayerEvent::Paused { position });
+                self.loaded = Some((track, position));
+            }
+            Request::Play(track) => {
+                self.loaded = None;
+                self.seek_on_start = None;
+                commands.push(play(&track));
+            }
+            Request::Pause => commands.push(Command::Pause),
+            Request::Resume => match self.loaded.take() {
+                Some((track, position)) => {
+                    commands.push(play(&track));
+                    self.seek_on_start = Some((track, position));
+                }
+                None => commands.push(Command::Play { uri: None }),
+            },
+            Request::Seek(position) => match &mut self.loaded {
+                Some((_, loaded)) => {
+                    *loaded = position;
+                    out.push(PlayerEvent::Position { position });
+                }
+                None => commands.push(seek(position)),
+            },
+            Request::Stop => {
+                self.loaded = None;
+                self.seek_on_start = None;
+                self.silence(commands);
+                out.extend(self.state.close(EndReason::Stopped, now));
+            }
+            Request::Volume(volume) => commands.push(Command::SetVolume {
+                volume: percent(volume),
+            }),
+        }
+    }
+
+    /// Mettere in pausa chi è già fermo produrrebbe un errore inutile.
+    fn silence(&self, commands: &mut Vec<Command>) {
+        if self.state.is_playing() {
+            commands.push(Command::Pause);
+        }
+    }
+
+    fn event(&mut self, event: Event, commands: &mut Vec<Command>, out: &mut Vec<PlayerEvent>) {
+        let status_changed = matches!(event, Event::PlaybackChanged { .. });
+        out.extend(self.state.apply(event, Instant::now(), unix_ms()));
+        // Per esempio riavviato dal telefono dopo uno stop: chiediamo cosa suona.
+        if status_changed && self.state.is_playing_unknown() {
+            commands.push(Command::GetState);
+        }
+        if let Some((track, position)) = &self.seek_on_start
+            && self.state.listening_to(track)
+        {
+            commands.push(seek(*position));
+            self.seek_on_start = None;
+        }
+    }
+}
+
+fn play(track: &TrackUri) -> Command {
+    Command::Play {
+        uri: Some(track.as_str().to_owned()),
+    }
+}
+
+fn seek(position: Duration) -> Command {
+    Command::Seek {
+        position_ms: u64::try_from(position.as_millis()).unwrap_or(u64::MAX),
+    }
+}
+
+/// Da 0-65535 a 0-100, arrotondando.
+fn percent(volume: u16) -> u8 {
+    let max = u32::from(u16::MAX);
+    ((u32::from(volume) * 100 + max / 2) / max) as u8
+}
+
+fn unix_ms() -> f64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0.0, |d| d.as_secs_f64() * 1000.0)
+}
+
+async fn send(
+    socket: &mut Socket,
+    command: &Command,
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    socket.send(Message::text(command.to_json()?)).await?;
+    Ok(())
+}
+
+/// `None` quando la connessione è chiusa. I messaggi non validi vengono ignorati.
+async fn next_event(socket: &mut Socket) -> Option<Event> {
+    loop {
+        match socket.next().await? {
+            Ok(Message::Text(text)) => match serde_json::from_str(&text) {
+                Ok(event) => return Some(event),
+                Err(e) => log::warn!("messaggio di Soloist non valido: {e}"),
+            },
+            Ok(_) => {}
+            Err(e) => {
+                log::error!("connessione a Soloist interrotta: {e}");
+                return None;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use player_core::event_channel;
+    use serde_json::{Value, json};
+    use tokio::net::TcpListener;
+
+    use super::*;
+
+    const URI: &str = "spotify:track:4uLU6hMCjMI75M1A2tKUQC";
+
+    #[test]
+    fn volume_covers_the_whole_range() {
+        assert_eq!([0, u16::MAX / 2, u16::MAX].map(percent), [0, 50, 100]);
+    }
+
+    /// Un finto Soloist: abbinamento, poi ripresa di un brano caricato a 60 secondi.
+    #[tokio::test]
+    async fn pairs_then_starts_a_loaded_track_at_its_position() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.unwrap();
+            let mut ws = tokio_tungstenite::accept_async(stream).await.unwrap();
+            for logged_in in [false, true] {
+                let auth = json!({"type": "auth_state", "logged_in": logged_in,
+                    "is_active": false, "device_name": "x"});
+                ws.send(Message::text(auth.to_string())).await.unwrap();
+            }
+            let mut received = vec![];
+            while received.len() < 3 {
+                let message = ws.next().await.unwrap().unwrap();
+                let command: Value = serde_json::from_str(message.to_text().unwrap()).unwrap();
+                if command["command"] == "play" {
+                    let item = json!({"uri": URI, "entity_type": "track",
+                        "decorations": {"playback": {"duration_ms": 200000}}});
+                    for event in [
+                        json!({"type": "track_changed", "item": item}),
+                        json!({"type": "playback_changed", "status": "playing"}),
+                    ] {
+                        ws.send(Message::text(event.to_string())).await.unwrap();
+                    }
+                }
+                received.push(command);
+            }
+            received
+        });
+
+        let mut socket = open(port).await.unwrap();
+        let mut asked_pairing = false;
+        wait_for_login(&mut socket, || asked_pairing = true)
+            .await
+            .unwrap();
+        assert!(asked_pairing);
+
+        let (event_tx, mut events) = event_channel();
+        let (requests, request_rx) = mpsc::unbounded_channel();
+        tokio::spawn(run(socket, request_rx, event_tx));
+        let position = Duration::from_secs(60);
+        requests
+            .send(Request::Load(URI.parse().unwrap(), position))
+            .unwrap();
+        requests.send(Request::Resume).unwrap();
+
+        assert_eq!(
+            server.await.unwrap(),
+            [
+                json!({"type": "command", "command": "get_state"}),
+                json!({"type": "command", "command": "play", "uri": URI}),
+                json!({"type": "command", "command": "seek", "position_ms": 60000}),
+            ]
+        );
+        assert_eq!(events.recv().await, Some(PlayerEvent::Paused { position }));
+        assert!(matches!(
+            events.recv().await,
+            Some(PlayerEvent::TrackStarted { .. })
+        ));
+    }
+}

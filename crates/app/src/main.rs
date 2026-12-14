@@ -2,6 +2,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod backend;
+mod config;
+mod connector;
 
 /// Codice generato da Slint: i nostri lint non si applicano.
 mod ui {
@@ -9,26 +11,26 @@ mod ui {
     slint::include_modules!();
 }
 
-use std::{
-    path::PathBuf,
-    sync::{Arc, OnceLock},
-    time::Duration,
-};
+use std::{ffi::OsString, time::Duration};
 
-use anyhow::Context;
-use player_core::{EventReceiver, EventSender, Player, PlayerError, PlayerEvent, TrackUri};
+use player_core::{EventReceiver, PlayerError, PlayerEvent, TrackUri};
 use slint::{ComponentHandle, Weak};
-use ui::{MainWindow, Screen};
 
-/// Vuoto finché l'accesso non riesce. Condiviso tra il thread della UI, che manda
-/// i comandi, e il task che completa l'accesso.
-type SharedPlayer = Arc<OnceLock<Arc<dyn Player>>>;
+use config::Paths;
+use connector::{Connector, SharedPlayer};
+use ui::MainWindow;
+
+const DOWNLOAD_PAGE: &str =
+    "https://developer.spotify.com/documentation/soloist/reference/downloads-and-updates";
+const API_KEY_PAGE: &str = "https://developer.spotify.com/dashboard/soloist";
+
+/// Quanto aspettare, alla chiusura, che i task in corso si fermino.
+const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(1);
 
 fn main() -> anyhow::Result<()> {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("off")).init();
 
-    let dirs = directories::ProjectDirs::from("", "", "spotyrust")
-        .context("cartella utente non trovata")?;
+    let paths = Paths::create()?;
     // La UI occupa il thread principale: rete e audio girano su questi thread.
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
@@ -41,18 +43,51 @@ fn main() -> anyhow::Result<()> {
     runtime.spawn(show_events(event_rx, window.as_weak()));
 
     let connector = Connector {
-        dir: dirs.config_local_dir().to_owned(),
+        paths: paths.clone(),
         events: event_tx,
         player: player.clone(),
         window: window.as_weak(),
     };
-    runtime.spawn(connector.clone().connect(false));
+    runtime.spawn(connector.clone().start());
 
-    let handle = runtime.handle().clone();
-    window.on_login(move || {
-        handle.spawn(connector.clone().connect(true));
+    window.set_soloist_dir(paths.soloist_dir.display().to_string().into());
+    window.on_open_download_page(opener(&window, DOWNLOAD_PAGE.into()));
+    window.on_open_key_page(opener(&window, API_KEY_PAGE.into()));
+    window.on_open_soloist_dir(opener(&window, paths.soloist_dir.into()));
+    window.on_use_soloist({
+        let (handle, connector) = (runtime.handle().clone(), connector.clone());
+        move |key| {
+            handle.spawn(connector.clone().use_soloist(key.into()));
+        }
     });
+    window.on_use_librespot({
+        let handle = runtime.handle().clone();
+        move || {
+            handle.spawn(connector.clone().use_librespot());
+        }
+    });
+    connect_player(&window, &player);
 
+    window.run()?;
+    // Ferma anche Soloist se stava ancora aspettando l'abbinamento. Il login di
+    // librespot nel browser non si può interrompere: da qui il tempo massimo.
+    runtime.shutdown_timeout(SHUTDOWN_TIMEOUT);
+    Ok(())
+}
+
+/// Azione di un pulsante che apre una pagina o una cartella.
+fn opener(window: &MainWindow, target: OsString) -> impl Fn() + use<> + 'static {
+    let window = window.as_weak();
+    move || {
+        if let Err(e) = open::that_detached(&target)
+            && let Some(window) = window.upgrade()
+        {
+            window.set_error(format!("{}: {e}", target.display()).into());
+        }
+    }
+}
+
+fn connect_player(window: &MainWindow, player: &SharedPlayer) {
     window.on_play_track({
         let (window, player) = (window.as_weak(), player.clone());
         move |text| {
@@ -70,7 +105,7 @@ fn main() -> anyhow::Result<()> {
     });
 
     window.on_toggle_play({
-        let window = window.as_weak();
+        let (window, player) = (window.as_weak(), player.clone());
         move || {
             let (Some(window), Some(player)) = (window.upgrade(), player.get()) else {
                 return;
@@ -84,11 +119,6 @@ fn main() -> anyhow::Result<()> {
             show_result(&window, result);
         }
     });
-
-    window.run()?;
-    // Non aspetta il login nel browser, che potrebbe essere ancora in corso.
-    runtime.shutdown_background();
-    Ok(())
 }
 
 fn show_result(window: &MainWindow, result: Result<(), PlayerError>) {
@@ -98,48 +128,6 @@ fn show_result(window: &MainWindow, result: Result<(), PlayerError>) {
             window.set_loading(false);
             window.set_error(e.to_string().into());
         }
-    }
-}
-
-#[derive(Clone)]
-struct Connector {
-    dir: PathBuf,
-    events: EventSender,
-    player: SharedPlayer,
-    window: Weak<MainWindow>,
-}
-
-impl Connector {
-    /// Prova prima l'accesso salvato; con `browser` passa al browser se non basta.
-    async fn connect(self, browser: bool) {
-        self.show(Screen::Connecting, false, String::new());
-        let result = match backend::resume(&self.dir, self.events.clone()).await {
-            Ok(None) if browser => {
-                self.show(Screen::Connecting, true, String::new());
-                backend::login(&self.dir, self.events.clone())
-                    .await
-                    .map(Some)
-            }
-            result => result,
-        };
-        match result {
-            Ok(Some(player)) => {
-                // Già pieno solo se due accessi si sovrappongono: vale il primo.
-                let _ = self.player.set(player);
-                self.show(Screen::Player, false, String::new());
-            }
-            Ok(None) => self.show(Screen::Login, false, String::new()),
-            Err(e) => self.show(Screen::Login, false, e.to_string()),
-        }
-    }
-
-    fn show(&self, screen: Screen, waiting_browser: bool, error: String) {
-        // Fallisce solo se la finestra è già chiusa.
-        let _ = self.window.upgrade_in_event_loop(move |window| {
-            window.set_screen(screen);
-            window.set_waiting_browser(waiting_browser);
-            window.set_error(error.into());
-        });
     }
 }
 
@@ -162,31 +150,33 @@ fn show_event(window: &MainWindow, event: PlayerEvent) {
         } => {
             window.set_track(track.as_str().into());
             window.set_duration(clock(duration).into());
-            set_playback(window, true, true);
+            window.set_position(clock(Duration::ZERO).into());
+            set_playback(window, true);
         }
         PlayerEvent::Resumed { position } => {
             window.set_position(clock(position).into());
-            set_playback(window, true, true);
+            set_playback(window, true);
         }
         PlayerEvent::Paused { position } => {
             window.set_position(clock(position).into());
-            set_playback(window, true, false);
+            set_playback(window, false);
         }
         PlayerEvent::Position { position } => window.set_position(clock(position).into()),
         PlayerEvent::TrackEnded { .. } => {
             window.set_loaded(false);
             window.set_playing(false);
         }
+        // Se l'errore ha fermato un brano, è già arrivato anche `TrackEnded`.
         PlayerEvent::Error { message, .. } => {
-            set_playback(window, false, false);
+            window.set_loading(false);
             window.set_error(message.into());
         }
     }
 }
 
-fn set_playback(window: &MainWindow, loaded: bool, playing: bool) {
+fn set_playback(window: &MainWindow, playing: bool) {
     window.set_loading(false);
-    window.set_loaded(loaded);
+    window.set_loaded(true);
     window.set_playing(playing);
 }
 

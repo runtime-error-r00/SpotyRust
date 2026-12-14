@@ -1,0 +1,148 @@
+//! Cartelle e impostazioni dell'utente, sempre fuori dal repository.
+
+use std::{
+    fs, io,
+    path::{Path, PathBuf},
+};
+
+use anyhow::Context;
+use serde::{Deserialize, Serialize};
+
+/// Niente `Debug`: contiene una chiave segreta che non deve finire nei log.
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Config {
+    /// `None` finché l'utente non ha completato la configurazione iniziale.
+    pub backend: Option<Backend>,
+    pub soloist_api_key: String,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Backend {
+    Soloist,
+    Librespot,
+}
+
+#[derive(Clone)]
+pub struct Paths {
+    pub config_dir: PathBuf,
+    /// Dove l'utente estrae l'archivio di Soloist.
+    pub soloist_dir: PathBuf,
+    pub soloist_data: PathBuf,
+    pub soloist_cache: PathBuf,
+}
+
+impl Paths {
+    /// Crea le cartelle che l'utente deve trovare già pronte.
+    pub fn create() -> anyhow::Result<Self> {
+        let dirs = directories::ProjectDirs::from("", "", "spotyrust")
+            .context("cartella utente non trovata")?;
+        let data = dirs.data_local_dir();
+        let paths = Self {
+            config_dir: dirs.config_local_dir().to_owned(),
+            soloist_dir: data.join("soloist"),
+            soloist_data: data.join("soloist-session"),
+            soloist_cache: dirs.cache_dir().join("soloist"),
+        };
+        for dir in [&paths.config_dir, &paths.soloist_data] {
+            fs::create_dir_all(dir)?;
+            make_private(dir)?;
+        }
+        fs::create_dir_all(&paths.soloist_dir)?;
+        Ok(paths)
+    }
+
+    /// Cerca Soloist nella sua cartella e nelle sottocartelle dirette, perché
+    /// alcuni programmi estraggono l'archivio in una cartella nuova.
+    pub fn find_soloist(&self) -> Option<PathBuf> {
+        let name = format!("soloist{}", std::env::consts::EXE_SUFFIX);
+        let subdirs = fs::read_dir(&self.soloist_dir).ok()?.flatten();
+        std::iter::once(self.soloist_dir.clone())
+            .chain(subdirs.map(|entry| entry.path()))
+            .map(|dir| dir.join(&name))
+            .find(|exe| exe.is_file())
+    }
+
+    fn config_file(&self) -> PathBuf {
+        self.config_dir.join("config.json")
+    }
+}
+
+impl Config {
+    pub fn load(paths: &Paths) -> anyhow::Result<Self> {
+        let file = paths.config_file();
+        match fs::read_to_string(&file) {
+            Ok(text) => serde_json::from_str(&text)
+                .with_context(|| format!("configurazione non valida in {}", file.display())),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Self::default()),
+            Err(e) => Err(e).with_context(|| format!("{} non leggibile", file.display())),
+        }
+    }
+
+    pub fn save(&self, paths: &Paths) -> anyhow::Result<()> {
+        let file = paths.config_file();
+        fs::write(&file, serde_json::to_string_pretty(self)?)
+            .with_context(|| format!("{} non scrivibile", file.display()))
+    }
+}
+
+/// Contiene credenziali: su Linux la cartella è accessibile solo all'utente.
+/// Su Windows AppData lo è già.
+#[cfg(unix)]
+fn make_private(dir: &Path) -> io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(dir, fs::Permissions::from_mode(0o700))
+}
+
+#[cfg(not(unix))]
+fn make_private(_dir: &Path) -> io::Result<()> {
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn paths(name: &str) -> Paths {
+        let root = std::env::temp_dir().join(format!("spotyrust-{name}-{}", std::process::id()));
+        let paths = Paths {
+            config_dir: root.clone(),
+            soloist_dir: root.join("soloist"),
+            soloist_data: root.join("data"),
+            soloist_cache: root.join("cache"),
+        };
+        fs::create_dir_all(&paths.soloist_dir).unwrap();
+        paths
+    }
+
+    #[test]
+    fn config_survives_a_restart() {
+        let paths = paths("config");
+        assert!(Config::load(&paths).unwrap().backend.is_none());
+        Config {
+            backend: Some(Backend::Soloist),
+            soloist_api_key: "chiave".to_owned(),
+        }
+        .save(&paths)
+        .unwrap();
+        let config = Config::load(&paths).unwrap();
+        assert!(config.backend == Some(Backend::Soloist));
+        assert_eq!(config.soloist_api_key, "chiave");
+        fs::remove_dir_all(&paths.config_dir).unwrap();
+    }
+
+    #[test]
+    fn finds_soloist_also_in_a_subfolder() {
+        let paths = paths("find");
+        assert_eq!(paths.find_soloist(), None);
+        let exe = paths
+            .soloist_dir
+            .join("soloist_release")
+            .join(format!("soloist{}", std::env::consts::EXE_SUFFIX));
+        fs::create_dir_all(exe.parent().unwrap()).unwrap();
+        fs::write(&exe, "").unwrap();
+        assert_eq!(paths.find_soloist(), Some(exe));
+        fs::remove_dir_all(&paths.config_dir).unwrap();
+    }
+}
