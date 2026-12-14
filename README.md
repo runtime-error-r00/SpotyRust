@@ -92,8 +92,15 @@ Se qualcosa non va, i log si attivano con `RUST_LOG=info` (in PowerShell
 `$env:RUST_LOG = 'info'`) prima di `cargo run -p app`. Non condividere log ai
 livelli `debug` e `trace`: contengono il nome utente e possono contenere token.
 
-L'interfaccia è disegnata con la CPU. A finestra vuota, su Windows 11 in release,
-occupa circa 23 MB di RAM (working set) contro i 128 MB del renderer OpenGL.
+L'interfaccia è disegnata con la CPU: a finestra vuota occupa circa 23 MB contro i
+128 MB del renderer OpenGL. Durante la riproduzione, su Windows 11 in release:
+
+| | RAM (working set) |
+|---|---|
+| spotyrust | 32 MB |
+| Soloist | 81 MB |
+| **Totale** | **113 MB** |
+| App ufficiale, per confronto | 1035 MB |
 
 Se il progetto sta su un disco exFAT la compilazione è lenta: conviene spostare
 gli artefatti su un disco NTFS o ext4 con la variabile `CARGO_TARGET_DIR`.
