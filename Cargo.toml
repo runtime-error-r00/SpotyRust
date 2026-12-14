@@ -10,6 +10,7 @@ rust-version = "1.95"
 publish = false
 
 [workspace.dependencies]
+backend-librespot = { path = "crates/backend-librespot" }
 player-core = { path = "crates/player-core" }
 thiserror = "2.0.21"
 tokio = { version = "1.54", default-features = false }
@@ -18,8 +19,8 @@ tokio = { version = "1.54", default-features = false }
 unwrap_used = "deny"
 
 [workspace.lints.cargo]
-# librespot e rspotify sono già dichiarati, così la build li verifica su entrambi
-# gli OS, ma il codice che li usa arriva nelle Fasi 2 e 4. Poi togliere questa riga.
+# rspotify è già dichiarato ma il codice che lo usa arriva nella Fase 4; vergen è
+# solo un blocco di versione (vedi backend-librespot).
 unused_dependencies = "allow"
 
 [profile.release]

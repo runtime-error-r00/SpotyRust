@@ -14,6 +14,8 @@ librespot-core = "0.8.0"
 librespot-oauth = "0.8.0"
 librespot-playback = "0.8.0"
 player-core.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["net", "rt", "sync", "time"] }
 
 # Non usato da noi: vergen 9.1 rompe la compilazione di librespot-core 0.8.0.
 # Da togliere quando esce una versione di librespot che lo corregge.

@@ -1,9 +1,94 @@
+import { Button, LineEdit, Spinner, VerticalBox, HorizontalBox } from "std-widgets.slint";
+
+export enum Screen { connecting, login, player }
+
+// Schermata di prova della Fase 2: layout e palette arrivano con la Fase 3.
 export component MainWindow inherits Window {
+    in property <Screen> screen: Screen.connecting;
+    in property <bool> waiting-browser;
+    in property <string> error;
+
+    in property <string> track;
+    in property <string> position: "0:00";
+    in property <string> duration: "0:00";
+    in property <bool> loaded;
+    in property <bool> loading;
+    in property <bool> playing;
+
+    callback login();
+    callback play-track(string);
+    callback toggle-play();
+
     title: "spotyrust";
     preferred-width: 1100px;
     preferred-height: 720px;
     min-width: 640px;
     min-height: 420px;
-    // Provvisorio: la palette vera arriva con la proposta di design (Fase 3).
     background: #121216;
+
+    VerticalLayout {
+        alignment: center;
+
+        HorizontalLayout {
+            alignment: center;
+
+            VerticalBox {
+                width: 520px;
+                spacing: 16px;
+
+                if root.screen == Screen.connecting: VerticalBox {
+                    Spinner { indeterminate: true; }
+                    Text {
+                        text: root.waiting-browser ? "Completa l'accesso nel browser" : "Connessione a Spotify...";
+                        horizontal-alignment: center;
+                    }
+                }
+
+                if root.screen == Screen.login: Button {
+                    text: "Accedi con Spotify";
+                    primary: true;
+                    clicked => { root.login(); }
+                }
+
+                if root.screen == Screen.player: VerticalBox {
+                    spacing: 16px;
+                    HorizontalBox {
+                        padding: 0;
+                        input := LineEdit {
+                            horizontal-stretch: 1;
+                            placeholder-text: "Link o URI di un brano";
+                            accepted(text) => { root.play-track(text); }
+                        }
+                        Button {
+                            text: "Riproduci";
+                            enabled: input.text != "";
+                            clicked => { root.play-track(input.text); }
+                        }
+                    }
+                    Text {
+                        text: root.loading ? "Caricamento..." : root.track;
+                        horizontal-alignment: center;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: root.position + " / " + root.duration;
+                        horizontal-alignment: center;
+                    }
+                    Button {
+                        text: root.playing ? "Pausa" : "Play";
+                        primary: true;
+                        enabled: root.loaded;
+                        clicked => { root.toggle-play(); }
+                    }
+                }
+
+                if root.error != "": Text {
+                    text: root.error;
+                    color: #ff8a80;
+                    wrap: word-wrap;
+                    horizontal-alignment: center;
+                }
+            }
+        }
+    }
 }

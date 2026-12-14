@@ -13,7 +13,13 @@ name = "spotyrust"
 path = "src/main.rs"
 
 [dependencies]
+anyhow = "1.0.105"
+backend-librespot.workspace = true
+directories = "6.0.0"
+# Log dei crate sottostanti su stderr, attivi solo con RUST_LOG.
+env_logger = { version = "0.11", default-features = false }
 player-core.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread"] }
 
 [dependencies.slint]
 version = "1.19.1"
