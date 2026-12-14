@@ -260,12 +260,16 @@ dependencies = [
  "backend-soloist",
  "directories",
  "env_logger",
+ "image",
+ "log",
  "open",
  "player-core",
+ "reqwest",
  "serde",
  "serde_json",
  "slint",
  "slint-build",
+ "spotify-api",
  "tokio",
 ]
 
@@ -5704,7 +5708,13 @@ dependencies = [
 name = "spotify-api"
 version = "0.1.0"
 dependencies = [
+ "log",
  "rspotify",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "url",
 ]
 
 [[package]]

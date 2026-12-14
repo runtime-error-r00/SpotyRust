@@ -9,4 +9,14 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+log = "0.4"
 rspotify = "0.16.1"
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["io-util", "net", "sync", "time"] }
+# Già usato da rspotify.
+url = "2.5"
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt"] }

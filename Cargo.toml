@@ -13,6 +13,7 @@ publish = false
 backend-librespot = { path = "crates/backend-librespot" }
 backend-soloist = { path = "crates/backend-soloist" }
 player-core = { path = "crates/player-core" }
+spotify-api = { path = "crates/spotify-api" }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 thiserror = "2.0.21"
@@ -22,8 +23,7 @@ tokio = { version = "1.54", default-features = false }
 unwrap_used = "deny"
 
 [workspace.lints.cargo]
-# rspotify è già dichiarato ma il codice che lo usa arriva nella Fase 4; vergen è
-# solo un blocco di versione (vedi backend-librespot).
+# vergen è solo un blocco di versione (vedi backend-librespot).
 unused_dependencies = "allow"
 
 [profile.release]
