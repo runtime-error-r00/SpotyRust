@@ -61,7 +61,7 @@ impl State {
                 self.active = is_active;
                 self.set_item(item, now, &mut out);
                 if let Some(position) = position {
-                    self.set_position(&position, now, unix_ms);
+                    self.set_position(&position, now, unix_ms, &mut out);
                 }
                 self.set_status(status, now, &mut out);
                 self.tick(now, &mut out);
@@ -72,7 +72,8 @@ impl State {
             }
             Event::PlaybackChanged { status } => self.set_status(status, now, &mut out),
             Event::PositionSync { position } => {
-                self.set_position(&position, now, unix_ms);
+                self.set_position(&position, now, unix_ms, &mut out);
+                self.set_status(self.status, now, &mut out);
                 if self.item.is_some() {
                     out.push(self.position_event(now));
                 }
@@ -140,7 +141,20 @@ impl State {
         self.item = item;
     }
 
-    fn set_position(&mut self, position: &Position, now: Instant, unix_ms: f64) {
+    fn set_position(
+        &mut self,
+        position: &Position,
+        now: Instant,
+        unix_ms: f64,
+        out: &mut Vec<PlayerEvent>,
+    ) {
+        // Con la ripetizione attiva il brano ricomincia senza `track_changed`: dalla
+        // fine all'inizio è un nuovo ascolto.
+        if position.position_ms < 1000.0
+            && self.end_reason(EndReason::Skipped, now) == EndReason::Finished
+        {
+            out.extend(self.listens.end(EndReason::Finished, now));
+        }
         let age_ms = (unix_ms - position.timestamp_ms).max(0.0);
         self.position = Anchor {
             position: millis(position.position_ms + age_ms * position.speed),
@@ -326,6 +340,26 @@ mod tests {
             h.at(50, sync)[..],
             [PlayerEvent::Position { position }] if position.as_secs() == 45
         ));
+    }
+
+    /// Sequenza registrata da Soloist 2.0.0 con la ripetizione attiva.
+    #[test]
+    fn a_repeated_track_is_a_new_listen() {
+        let mut h = Harness::new();
+        h.at(0, &track_changed(A));
+        h.at(0, &status("playing"));
+        h.at(200, &status("buffering"));
+        let restart = r#"{"type":"position_sync",
+            "position":{"position_ms":0,"timestamp_ms":200000,"speed":0}}"#;
+        assert_eq!(ended(&h.at(200, restart)), Some((200, EndReason::Finished)));
+        assert!(matches!(
+            h.at(201, &status("playing"))[..],
+            [PlayerEvent::TrackStarted { .. }]
+        ));
+        assert_eq!(
+            ended(&h.at(211, &track_changed(B))),
+            Some((10, EndReason::Skipped))
+        );
     }
 
     #[test]
