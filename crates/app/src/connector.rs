@@ -2,6 +2,7 @@
 
 use std::sync::{Arc, OnceLock};
 
+use anyhow::Context;
 use player_core::{EventSender, Player};
 use slint::Weak;
 
@@ -10,6 +11,11 @@ use crate::{
     config::{Backend, Config, Paths},
     ui::{MainWindow, Screen},
 };
+
+const SOLOIST_NOT_FOUND: &str = "Soloist non trovato: estrai l'archivio nella cartella indicata";
+
+/// Da quanti giorni prima della scadenza avvisare.
+const EXPIRY_WARNING_DAYS: u32 = 14;
 
 /// Vuoto finché l'accesso non riesce. Condiviso tra il thread della UI, che manda
 /// i comandi, e il task che completa l'accesso.
@@ -26,61 +32,67 @@ pub struct Connector {
 impl Connector {
     /// All'avvio: usa la configurazione salvata, senza mai aprire il browser.
     pub async fn start(self) {
-        match Config::load(&self.paths) {
-            Ok(config) => self.connect(config, false).await,
-            Err(e) => self.show(Screen::Setup, "", format!("{e:#}")),
+        let mut config = match Config::load(&self.paths) {
+            Ok(config) => config,
+            Err(e) => return self.setup(format!("{e:#}")),
+        };
+        if let Some(key) = config.soloist_api_key.take()
+            && let Err(e) = self.save_key(&mut config, &key).await
+        {
+            return self.setup(format!("{e:#}"));
         }
+        self.connect(config, false).await;
     }
 
     /// `key` vuota significa tenere quella già salvata.
     pub async fn use_soloist(self, key: String) {
-        self.configure(|config| {
-            config.backend = Some(Backend::Soloist);
-            if !key.trim().is_empty() {
-                config.soloist_api_key = key.trim().to_owned();
-            }
-        })
-        .await;
-    }
-
-    pub async fn use_librespot(self) {
-        self.configure(|config| config.backend = Some(Backend::Librespot))
-            .await;
-    }
-
-    async fn configure(self, change: impl FnOnce(&mut Config)) {
         // Un file illeggibile non deve impedire di rifare la configurazione.
         let mut config = Config::load(&self.paths).unwrap_or_default();
-        change(&mut config);
-        match config.save(&self.paths) {
+        config.backend = Some(Backend::Soloist);
+        let key = key.trim();
+        let saved = if key.is_empty() {
+            config.save(&self.paths)
+        } else {
+            self.save_key(&mut config, key).await
+        };
+        match saved {
             Ok(()) => self.connect(config, true).await,
-            Err(e) => self.show(Screen::Setup, "", format!("{e:#}")),
+            Err(e) => self.setup(format!("{e:#}")),
         }
     }
 
+    pub async fn use_librespot(self) {
+        let mut config = Config::load(&self.paths).unwrap_or_default();
+        config.backend = Some(Backend::Librespot);
+        match config.save(&self.paths) {
+            Ok(()) => self.connect(config, true).await,
+            Err(e) => self.setup(format!("{e:#}")),
+        }
+    }
+
+    async fn save_key(&self, config: &mut Config, key: &str) -> anyhow::Result<()> {
+        let exe = self.paths.find_soloist().context(SOLOIST_NOT_FOUND)?;
+        backend::save_soloist_key(&self.paths, &exe, key).await?;
+        config.soloist_key_saved = true;
+        config.save(&self.paths)
+    }
+
     async fn connect(self, config: Config, interactive: bool) {
-        let has_key = !config.soloist_api_key.is_empty();
+        let has_key = config.soloist_key_saved;
         let _ = self
             .window
             .upgrade_in_event_loop(move |window| window.set_has_key(has_key));
         match config.backend {
-            None => self.show(Screen::Setup, "", String::new()),
-            Some(Backend::Soloist) => self.connect_soloist(config.soloist_api_key).await,
+            Some(Backend::Soloist) if has_key => self.connect_soloist().await,
             Some(Backend::Librespot) => self.connect_librespot(interactive).await,
+            _ => self.setup(String::new()),
         }
     }
 
-    async fn connect_soloist(self, api_key: String) {
+    async fn connect_soloist(self) {
         let Some(exe) = self.paths.find_soloist() else {
-            return self.show(
-                Screen::Setup,
-                "",
-                "Soloist non trovato: estrai l'archivio nella cartella indicata".to_owned(),
-            );
+            return self.setup(SOLOIST_NOT_FOUND.to_owned());
         };
-        if api_key.is_empty() {
-            return self.show(Screen::Setup, "", "Manca la API key".to_owned());
-        }
         self.show(Screen::Connecting, "Avvio di Soloist...", String::new());
         let pairing = format!(
             "Apri Spotify sul telefono o sul PC, nella stessa rete, premi l'icona dei \
@@ -89,9 +101,19 @@ impl Connector {
         );
         let on_pairing = || self.show(Screen::Connecting, &pairing, String::new());
         let events = self.events.clone();
-        match backend::soloist(&self.paths, exe, api_key, events, on_pairing).await {
-            Ok(player) => self.ready(player),
-            Err(e) => self.show(Screen::Setup, "", e.to_string()),
+        match backend::soloist(&self.paths, exe, events, on_pairing).await {
+            Ok((player, expires_in_days)) => {
+                let warning = expires_in_days
+                    .filter(|days| *days <= EXPIRY_WARNING_DAYS)
+                    .map(|days| {
+                        format!(
+                            "Soloist scade tra {days} giorni: scarica la nuova versione, \
+                             chiudi l'app e sostituiscila."
+                        )
+                    });
+                self.ready(player, &warning.unwrap_or_default());
+            }
+            Err(e) => self.setup(e.to_string()),
         }
     }
 
@@ -116,16 +138,20 @@ impl Connector {
             result => result,
         };
         match result {
-            Ok(Some(player)) => self.ready(player),
-            Ok(None) => self.show(Screen::Setup, "", "Accesso scaduto".to_owned()),
-            Err(e) => self.show(Screen::Setup, "", e.to_string()),
+            Ok(Some(player)) => self.ready(player, ""),
+            Ok(None) => self.setup("Accesso scaduto".to_owned()),
+            Err(e) => self.setup(e.to_string()),
         }
     }
 
-    fn ready(&self, player: Arc<dyn Player>) {
+    fn ready(&self, player: Arc<dyn Player>, notice: &str) {
         // Già pieno solo se due accessi si sovrappongono: vale il primo.
         let _ = self.player.set(player);
-        self.show(Screen::Player, "", String::new());
+        self.show(Screen::Player, notice, String::new());
+    }
+
+    fn setup(&self, error: String) {
+        self.show(Screen::Setup, "", error);
     }
 
     fn show(&self, screen: Screen, message: &str, error: String) {

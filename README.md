@@ -70,8 +70,8 @@ cargo test --workspace
 4. Incolla il link di un brano (in Spotify: Condividi, Copia link) o il suo URI
    `spotify:track:...` e premi Invio.
 
-Ogni versione di Soloist **scade dopo 90 giorni**: quando succede l'app lo segnala,
-basta estrarre quella nuova al posto della vecchia. Se l'app viene chiusa
+Ogni versione di Soloist **scade dopo 90 giorni**: l'app avvisa 14 giorni prima,
+basta estrarre quella nuova al posto della vecchia ad app chiusa. Se l'app viene chiusa
 forzatamente Soloist può restare attivo e impedire l'avvio successivo: in quel caso
 termina il processo `soloist`.
 
@@ -79,19 +79,18 @@ termina il processo `soloist`.
 
 | | Windows | Ubuntu |
 |---|---|---|
-| Impostazioni, API key, accesso di librespot | `%LOCALAPPDATA%\spotyrust\config` | `~/.config/spotyrust` |
-| Soloist e la sua sessione | `%LOCALAPPDATA%\spotyrust\data` | `~/.local/share/spotyrust` |
+| Impostazioni, accesso di librespot | `%LOCALAPPDATA%\spotyrust\config` | `~/.config/spotyrust` |
+| Soloist, la sua sessione e la API key | `%LOCALAPPDATA%\spotyrust\data` | `~/.local/share/spotyrust` |
 
-Sono fuori dal repository e non cifrati. Chi li legge può usare il tuo account: non
+Sono fuori dal repository. Chi li legge può usare il tuo account: non
 condividerli. Per ripartire da zero cancella quelle cartelle.
 
-Mentre Soloist è attivo, gli altri programmi avviati dal tuo utente possono leggere
-la API key dalla sua riga di comando e comandare la riproduzione: Soloist non
-offre alternative.
+Mentre Soloist è attivo, gli altri programmi sul computer possono comandare la
+riproduzione: la sua API locale non prevede autenticazione.
 
 Se qualcosa non va, i log si attivano con `RUST_LOG=info` (in PowerShell
-`$env:RUST_LOG = 'info'`) prima di `cargo run -p app`. Non condividere log al
-livello `trace`: possono contenere token.
+`$env:RUST_LOG = 'info'`) prima di `cargo run -p app`. Non condividere log ai
+livelli `debug` e `trace`: contengono il nome utente e possono contenere token.
 
 L'interfaccia è disegnata con la CPU. A finestra vuota, su Windows 11 in release,
 occupa circa 23 MB di RAM (working set) contro i 128 MB del renderer OpenGL.

@@ -16,7 +16,7 @@ use std::{
 
 use player_core::{EventSender, Player, PlayerError, TrackUri};
 use tokio::{
-    io::{AsyncBufReadExt, AsyncRead, BufReader},
+    io::{AsyncBufReadExt, AsyncRead, AsyncWriteExt, BufReader},
     process::{Child, Command},
     sync::{mpsc, watch},
 };
@@ -31,7 +31,6 @@ const EXIT_EXPIRED: i32 = 10;
 
 pub struct Config {
     pub exe: PathBuf,
-    pub api_key: String,
     /// Sessione salvata: cancellarla significa ripetere l'abbinamento.
     pub data_dir: PathBuf,
     pub cache_dir: PathBuf,
@@ -43,6 +42,8 @@ pub enum SoloistError {
     Expired,
     #[error("Soloist si è chiuso: {0}")]
     Exited(String),
+    #[error("API key non salvata: {0}")]
+    ApiKey(String),
     #[error("Soloist non risponde")]
     Timeout,
     #[error("impossibile avviare Soloist: {0}")]
@@ -55,6 +56,7 @@ pub struct SoloistPlayer {
     requests: mpsc::UnboundedSender<Request>,
     /// Il processo termina quando questo valore viene distrutto.
     _process: Child,
+    expires_in_days: Option<u32>,
 }
 
 impl SoloistPlayer {
@@ -75,17 +77,17 @@ impl SoloistPlayer {
         }
 
         let mut process = spawn(&config)?;
-        let last_line = last_line(process.stderr.take());
+        let logs = read_logs(process.stdout.take(), process.stderr.take());
 
         let port = tokio::select! {
             port = wait_for_port(&port_file) => port,
-            status = process.wait() => return Err(exit_error(status?, &last_line.borrow())),
+            status = process.wait() => return Err(exit_error(status?, &logs.borrow().last_line)),
             () = tokio::time::sleep(STARTUP_TIMEOUT) => return Err(SoloistError::Timeout),
         };
         let mut socket = connection::open(port).await?;
         tokio::select! {
             result = connection::wait_for_login(&mut socket, on_pairing) => result?,
-            status = process.wait() => return Err(exit_error(status?, &last_line.borrow())),
+            status = process.wait() => return Err(exit_error(status?, &logs.borrow().last_line)),
         }
 
         let (requests, request_rx) = mpsc::unbounded_channel();
@@ -93,7 +95,13 @@ impl SoloistPlayer {
         Ok(Self {
             requests,
             _process: process,
+            expires_in_days: logs.borrow().expires_in_days,
         })
+    }
+
+    /// Giorni di validità rimasti a questa versione di Soloist, se li ha comunicati.
+    pub fn expires_in_days(&self) -> Option<u32> {
+        self.expires_in_days
     }
 
     fn send(&self, request: Request) -> Result<(), PlayerError> {
@@ -133,46 +141,105 @@ impl Player for SoloistPlayer {
     }
 }
 
+/// Affida la API key a Soloist, che la conserva nella propria cartella dati. Passa
+/// da stdin: in riga di comando la vedrebbero anche gli altri programmi.
+pub async fn save_api_key(exe: &Path, data_dir: &Path, key: &str) -> Result<(), SoloistError> {
+    let mut command = Command::new(exe);
+    command
+        .arg("setup-api-key")
+        .arg("--data-dir")
+        .arg(data_dir)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+    hide_console(&mut command);
+    let mut process = command.spawn()?;
+    if let Some(mut stdin) = process.stdin.take() {
+        stdin.write_all(format!("{key}\n").as_bytes()).await?;
+    }
+    let output = process.wait_with_output().await?;
+    if output.status.success() {
+        Ok(())
+    } else {
+        let reason = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+        Err(SoloistError::ApiKey(reason))
+    }
+}
+
 fn spawn(config: &Config) -> std::io::Result<Child> {
     let mut command = Command::new(&config.exe);
     command
         .args(["--device-name", DEVICE_NAME, "--ws", "127.0.0.1:0"])
-        // Soloist accetta la chiave solo così: gli altri processi dello stesso
-        // utente possono leggerla.
-        .arg("--api-key")
-        .arg(&config.api_key)
         .arg("--data-dir")
         .arg(&config.data_dir)
         .arg("--cache-dir")
         .arg(&config.cache_dir)
         .stdin(Stdio::null())
-        .stdout(Stdio::null())
+        .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
-    #[cfg(windows)]
-    {
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        command.creation_flags(CREATE_NO_WINDOW);
-    }
+    hide_console(&mut command);
     command.spawn()
 }
 
-/// Legge di continuo l'output di Soloist, che altrimenti si bloccherebbe a buffer
-/// pieno, e tiene l'ultima riga per spiegare un'eventuale chiusura.
-fn last_line(output: Option<impl AsyncRead + Send + Unpin + 'static>) -> watch::Receiver<String> {
-    let (tx, rx) = watch::channel(String::new());
-    if let Some(output) = output {
-        tokio::spawn(async move {
-            let mut lines = BufReader::new(output).lines();
-            while let Ok(Some(line)) = lines.next_line().await {
-                log::debug!("soloist: {line}");
-                if !line.trim().is_empty() {
-                    tx.send_replace(line);
-                }
-            }
-        });
+/// Su Windows un programma da riga di comando aprirebbe una finestra.
+fn hide_console(_command: &mut Command) {
+    #[cfg(windows)]
+    {
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        _command.creation_flags(CREATE_NO_WINDOW);
     }
+}
+
+/// Quello che ci serve dei log di Soloist.
+#[derive(Default)]
+struct Logs {
+    /// Spiega un'eventuale chiusura.
+    last_line: String,
+    expires_in_days: Option<u32>,
+}
+
+impl Logs {
+    fn add(&mut self, line: String) {
+        if let Some(days) = expiry(&line) {
+            self.expires_in_days = Some(days);
+        }
+        if !line.trim().is_empty() {
+            self.last_line = line;
+        }
+    }
+}
+
+/// Riconosce la riga `<data>: client expires in 89 days`.
+fn expiry(line: &str) -> Option<u32> {
+    let (_, rest) = line.split_once("client expires in ")?;
+    rest.split(' ').next()?.parse().ok()
+}
+
+/// Legge di continuo l'output di Soloist, che altrimenti si bloccherebbe a buffer
+/// pieno.
+fn read_logs(
+    stdout: Option<impl AsyncRead + Send + Unpin + 'static>,
+    stderr: Option<impl AsyncRead + Send + Unpin + 'static>,
+) -> watch::Receiver<Logs> {
+    let (tx, rx) = watch::channel(Logs::default());
+    tokio::spawn(read_lines(stdout, tx.clone()));
+    tokio::spawn(read_lines(stderr, tx));
     rx
+}
+
+async fn read_lines(output: Option<impl AsyncRead + Unpin>, logs: watch::Sender<Logs>) {
+    let Some(output) = output else { return };
+    let mut reader = BufReader::new(output);
+    let mut bytes = vec![];
+    // A byte e non a righe di testo: un carattere non valido non deve fermare la lettura.
+    while matches!(reader.read_until(b'\n', &mut bytes).await, Ok(n) if n > 0) {
+        let line = String::from_utf8_lossy(&bytes).trim_end().to_owned();
+        log::debug!("{line}");
+        logs.send_modify(|logs| logs.add(line));
+        bytes.clear();
+    }
 }
 
 async fn wait_for_port(file: &Path) -> u16 {
@@ -192,5 +259,20 @@ fn exit_error(status: ExitStatus, last_line: &str) -> SoloistError {
         Some(EXIT_EXPIRED) => SoloistError::Expired,
         _ if last_line.is_empty() => SoloistError::Exited(status.to_string()),
         _ => SoloistError::Exited(last_line.to_owned()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_the_expiry_from_the_logs() {
+        let mut logs = Logs::default();
+        logs.add("2026-12-14 15:20:38.902: client expires in 89 days".to_owned());
+        logs.add("2026-12-14 15:20:38.936: running".to_owned());
+        logs.add(String::new());
+        assert_eq!(logs.expires_in_days, Some(89));
+        assert!(logs.last_line.ends_with("running"));
     }
 }

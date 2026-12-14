@@ -8,13 +8,17 @@ use std::{
 use anyhow::Context;
 use serde::{Deserialize, Serialize};
 
-/// Niente `Debug`: contiene una chiave segreta che non deve finire nei log.
-#[derive(Clone, Default, Serialize, Deserialize)]
+#[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
     /// `None` finché l'utente non ha completato la configurazione iniziale.
     pub backend: Option<Backend>,
-    pub soloist_api_key: String,
+    /// La chiave vera la conserva Soloist.
+    pub soloist_key_saved: bool,
+    /// Le prime versioni la salvavano qui: si legge solo per consegnarla a Soloist.
+    /// Da togliere con la Fase 3.
+    #[serde(skip_serializing)]
+    pub soloist_api_key: Option<String>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -122,13 +126,15 @@ mod tests {
         assert!(Config::load(&paths).unwrap().backend.is_none());
         Config {
             backend: Some(Backend::Soloist),
-            soloist_api_key: "chiave".to_owned(),
+            soloist_key_saved: true,
+            soloist_api_key: Some("segreta".to_owned()),
         }
         .save(&paths)
         .unwrap();
         let config = Config::load(&paths).unwrap();
         assert!(config.backend == Some(Backend::Soloist));
-        assert_eq!(config.soloist_api_key, "chiave");
+        assert!(config.soloist_key_saved);
+        assert_eq!(config.soloist_api_key, None);
         fs::remove_dir_all(&paths.config_dir).unwrap();
     }
 

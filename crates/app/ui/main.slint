@@ -105,6 +105,11 @@ export component MainWindow inherits Window {
 
                 if root.screen == Screen.player: VerticalBox {
                     spacing: 16px;
+                    if root.message != "": Note { text: root.message; }
+                    if root.message != "": Button {
+                        text: "Pagina di download";
+                        clicked => { root.open-download-page(); }
+                    }
                     HorizontalBox {
                         padding: 0;
                         input := LineEdit {
