@@ -32,16 +32,10 @@ pub struct Connector {
 impl Connector {
     /// All'avvio: usa la configurazione salvata, senza mai aprire il browser.
     pub async fn start(self) {
-        let mut config = match Config::load(&self.paths) {
-            Ok(config) => config,
-            Err(e) => return self.setup(format!("{e:#}")),
-        };
-        if let Some(key) = config.soloist_api_key.take()
-            && let Err(e) = self.save_key(&mut config, &key).await
-        {
-            return self.setup(format!("{e:#}"));
+        match Config::load(&self.paths) {
+            Ok(config) => self.connect(config, false).await,
+            Err(e) => self.setup(format!("{e:#}")),
         }
-        self.connect(config, false).await;
     }
 
     /// `key` vuota significa tenere quella già salvata.

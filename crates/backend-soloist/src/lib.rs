@@ -24,7 +24,7 @@ use tokio::{
 use connection::Request;
 
 /// Nome con cui Soloist compare tra i dispositivi nell'app Spotify.
-pub const DEVICE_NAME: &str = "spotyrust";
+pub const DEVICE_NAME: &str = "Oxide";
 
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(20);
 const EXIT_EXPIRED: i32 = 10;

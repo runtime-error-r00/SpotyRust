@@ -15,10 +15,6 @@ pub struct Config {
     pub backend: Option<Backend>,
     /// La chiave vera la conserva Soloist.
     pub soloist_key_saved: bool,
-    /// Le prime versioni la salvavano qui: si legge solo per consegnarla a Soloist.
-    /// Da togliere con la Fase 3.
-    #[serde(skip_serializing)]
-    pub soloist_api_key: Option<String>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -40,7 +36,7 @@ pub struct Paths {
 impl Paths {
     /// Crea le cartelle che l'utente deve trovare già pronte.
     pub fn create() -> anyhow::Result<Self> {
-        let dirs = directories::ProjectDirs::from("", "", "spotyrust")
+        let dirs = directories::ProjectDirs::from("", "", "oxide")
             .context("cartella utente non trovata")?;
         let data = dirs.data_local_dir();
         let paths = Self {
@@ -109,7 +105,7 @@ mod tests {
     use super::*;
 
     fn paths(name: &str) -> Paths {
-        let root = std::env::temp_dir().join(format!("spotyrust-{name}-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("oxide-{name}-{}", std::process::id()));
         let paths = Paths {
             config_dir: root.clone(),
             soloist_dir: root.join("soloist"),
@@ -127,14 +123,12 @@ mod tests {
         Config {
             backend: Some(Backend::Soloist),
             soloist_key_saved: true,
-            soloist_api_key: Some("segreta".to_owned()),
         }
         .save(&paths)
         .unwrap();
         let config = Config::load(&paths).unwrap();
         assert!(config.backend == Some(Backend::Soloist));
         assert!(config.soloist_key_saved);
-        assert_eq!(config.soloist_api_key, None);
         fs::remove_dir_all(&paths.config_dir).unwrap();
     }
 

@@ -17,8 +17,8 @@ use crate::LibrespotPlayer;
 /// Indirizzo registrato per il client ID di librespot: non si può cambiare.
 const REDIRECT_ADDR: &str = "127.0.0.1:8898";
 const BROWSER_TIMEOUT: Duration = Duration::from_secs(5 * 60);
-const DONE_PAGE: &str = "<!doctype html><meta charset=utf-8><title>spotyrust</title>\
-    <p>Puoi chiudere questa pagina e tornare a spotyrust.";
+const DONE_PAGE: &str = "<!doctype html><meta charset=utf-8><title>Oxide</title>\
+    <p>Puoi chiudere questa pagina e tornare a Oxide.";
 
 #[derive(Debug, thiserror::Error)]
 pub enum LoginError {

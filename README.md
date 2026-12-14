@@ -1,4 +1,6 @@
-# spotyrust
+# Oxide
+
+**Lightweight Rust client for Spotify**
 
 Client desktop nativo e leggero per Spotify, scritto in Rust. Richiede un
 account Spotify Premium. Sistemi supportati: Windows 11 e Ubuntu.
@@ -65,7 +67,7 @@ cargo test --workspace
    nella cartella che si apre con **Apri cartella**.
 2. Premi **Crea chiave**, genera la API key e incollala nell'app.
 3. Premi **Continua**. La prima volta apri l'app Spotify sul telefono o sul PC,
-   nella stessa rete, e scegli `spotyrust` tra i dispositivi. Se Windows chiede di
+   nella stessa rete, e scegli `Oxide` tra i dispositivi. Se Windows chiede di
    consentire la rete a Soloist, accetta solo per le reti private.
 4. Incolla il link di un brano (in Spotify: Condividi, Copia link) o il suo URI
    `spotify:track:...` e premi Invio.
@@ -79,8 +81,8 @@ termina il processo `soloist`.
 
 | | Windows | Ubuntu |
 |---|---|---|
-| Impostazioni, accesso di librespot | `%LOCALAPPDATA%\spotyrust\config` | `~/.config/spotyrust` |
-| Soloist, la sua sessione e la API key | `%LOCALAPPDATA%\spotyrust\data` | `~/.local/share/spotyrust` |
+| Impostazioni, accesso di librespot | `%LOCALAPPDATA%\oxide\config` | `~/.config/oxide` |
+| Soloist, la sua sessione e la API key | `%LOCALAPPDATA%\oxide\data` | `~/.local/share/oxide` |
 
 Sono fuori dal repository. Chi li legge può usare il tuo account: non
 condividerli. Per ripartire da zero cancella quelle cartelle.
@@ -97,7 +99,7 @@ L'interfaccia è disegnata con la CPU: a finestra vuota occupa circa 23 MB contr
 
 | | RAM (working set) |
 |---|---|
-| spotyrust | 32 MB |
+| Oxide | 32 MB |
 | Soloist | 81 MB |
 | **Totale** | **113 MB** |
 | App ufficiale, per confronto | 1035 MB |
