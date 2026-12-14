@@ -48,8 +48,12 @@ pub async fn wait_for_login(
     let mut on_pairing = Some(on_pairing);
     while let Some(event) = next_event(socket).await {
         match event {
-            Event::AuthState { logged_in: true } => return Ok(()),
-            Event::AuthState { logged_in: false } => {
+            Event::AuthState {
+                logged_in: true, ..
+            } => return Ok(()),
+            Event::AuthState {
+                logged_in: false, ..
+            } => {
                 if let Some(on_pairing) = on_pairing.take() {
                     on_pairing();
                 }
@@ -136,11 +140,13 @@ impl Session {
             Request::Play(track) => {
                 self.loaded = None;
                 self.seek_on_start = None;
+                self.activate(commands);
                 commands.push(play(&track));
             }
             Request::Pause => commands.push(Command::Pause),
             Request::Resume => match self.loaded.take() {
                 Some((track, position)) => {
+                    self.activate(commands);
                     commands.push(play(&track));
                     self.seek_on_start = Some((track, position));
                 }
@@ -162,6 +168,13 @@ impl Session {
             Request::Volume(volume) => commands.push(Command::SetVolume {
                 volume: percent(volume),
             }),
+        }
+    }
+
+    /// Un brano scelto nell'app deve suonare qui, anche se è attivo un altro dispositivo.
+    fn activate(&self, commands: &mut Vec<Command>) {
+        if !self.state.is_active() {
+            commands.push(Command::Activate);
         }
     }
 
@@ -266,7 +279,7 @@ mod tests {
                 ws.send(Message::text(auth.to_string())).await.unwrap();
             }
             let mut received = vec![];
-            while received.len() < 3 {
+            while received.len() < 4 {
                 let message = ws.next().await.unwrap().unwrap();
                 let command: Value = serde_json::from_str(message.to_text().unwrap()).unwrap();
                 if command["command"] == "play" {
@@ -304,6 +317,7 @@ mod tests {
             server.await.unwrap(),
             [
                 json!({"type": "command", "command": "get_state"}),
+                json!({"type": "command", "command": "activate"}),
                 json!({"type": "command", "command": "play", "uri": URI}),
                 json!({"type": "command", "command": "seek", "position_ms": 60000}),
             ]

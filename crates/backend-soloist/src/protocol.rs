@@ -8,11 +8,13 @@ use serde::{Deserialize, Serialize};
 pub enum Event {
     AuthState {
         logged_in: bool,
+        is_active: bool,
     },
     PlaybackState {
         status: Status,
         item: Option<Entity>,
         position: Option<Position>,
+        is_active: bool,
     },
     TrackChanged {
         item: Option<Entity>,
@@ -22,6 +24,9 @@ pub enum Event {
     },
     PositionSync {
         position: Position,
+    },
+    DeviceChanged {
+        is_active: bool,
     },
     Error {
         message: String,
@@ -73,6 +78,8 @@ pub struct Position {
 #[serde(tag = "command", rename_all = "snake_case")]
 pub enum Command {
     GetState,
+    /// Sposta la riproduzione su Soloist.
+    Activate,
     Play {
         #[serde(skip_serializing_if = "Option::is_none")]
         uri: Option<String>,

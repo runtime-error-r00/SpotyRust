@@ -14,6 +14,8 @@ use crate::protocol::{Entity, Event, Position, Status};
 const END_TOLERANCE: Duration = Duration::from_secs(3);
 
 pub struct State {
+    /// Se `false`, lo stato riguarda un altro dispositivo dello stesso account.
+    active: bool,
     /// Brano corrente e sua durata (zero se sconosciuta).
     item: Option<(TrackUri, Duration)>,
     status: Status,
@@ -33,6 +35,7 @@ struct Anchor {
 impl State {
     pub fn new(now: Instant) -> Self {
         Self {
+            active: false,
             item: None,
             status: Status::Idle,
             shown: None,
@@ -53,7 +56,9 @@ impl State {
                 status,
                 item,
                 position,
+                is_active,
             } => {
+                self.active = is_active;
                 self.set_item(item, now, &mut out);
                 if let Some(position) = position {
                     self.set_position(&position, now, unix_ms);
@@ -76,7 +81,10 @@ impl State {
                 track: None,
                 message: format!("Soloist: {message}"),
             }),
-            Event::AuthState { .. } | Event::Other => {}
+            Event::AuthState { is_active, .. } | Event::DeviceChanged { is_active } => {
+                self.active = is_active;
+            }
+            Event::Other => {}
         }
         out
     }
@@ -93,6 +101,10 @@ impl State {
         self.item = None;
         self.shown = None;
         self.listens.end(reason, now).into_iter().collect()
+    }
+
+    pub fn is_active(&self) -> bool {
+        self.active
     }
 
     pub fn is_playing(&self) -> bool {
