@@ -1,0 +1,190 @@
+import { Theme } from "theme.slint";
+
+// Icona disegnata su una griglia 16x16.
+export component Icon inherits Path {
+    in property <bool> filled;
+    in property <color> color: Theme.text;
+    width: 16px;
+    height: 16px;
+    viewbox-width: 16;
+    viewbox-height: 16;
+    fill: filled ? color : transparent;
+    stroke: filled ? transparent : color;
+    stroke-width: filled ? 0px : 1.5px;
+}
+
+export component Label inherits Text {
+    color: Theme.text;
+    font-size: 14px;
+    vertical-alignment: center;
+    overflow: elide;
+}
+
+export component Muted inherits Text {
+    color: Theme.muted;
+    font-size: 14px;
+    wrap: word-wrap;
+}
+
+export component Heading inherits Text {
+    color: Theme.text;
+    font-size: 16px;
+    font-weight: 600;
+}
+
+// Quadrato neutro finché la copertina non è caricata.
+export component Cover inherits Rectangle {
+    in property <image> source;
+    in property <length> size;
+    width: size;
+    height: size;
+    border-radius: 4px;
+    background: Theme.line;
+    clip: true;
+    Image {
+        width: 100%;
+        height: 100%;
+        source: root.source;
+        // Le copertine non si possono ritagliare.
+        image-fit: contain;
+    }
+}
+
+// Base di ciò che si preme: tastiera, accessibilità e stati.
+export component Pressable inherits Rectangle {
+    in property <string> label;
+    in property <bool> enabled: true;
+    out property <bool> hovered: touch.has-hover;
+    callback clicked();
+
+    accessible-role: button;
+    accessible-label: label;
+    accessible-enabled: enabled;
+    accessible-action-default => {
+        if (root.enabled) {
+            root.clicked();
+        }
+    }
+    border-radius: 6px;
+    border-width: focus.has-focus ? 2px : 0px;
+    border-color: Theme.accent;
+
+    focus := FocusScope {
+        enabled: root.enabled;
+        focus-on-click: false;
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == Key.Space) {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    @children
+}
+
+export component Action inherits Pressable {
+    in property <bool> primary;
+    height: 36px;
+    background: !root.enabled ? Theme.panel : root.primary ? Theme.accent : root.hovered ? Theme.line : Theme.raised;
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        Label {
+            min-width: self.preferred-width;
+            text: root.label;
+            horizontal-alignment: center;
+            font-weight: root.primary ? 600 : 400;
+            color: !root.enabled ? Theme.disabled : root.primary ? Theme.on-accent : Theme.text;
+        }
+    }
+}
+
+// Voce della barra laterale.
+export component NavItem inherits Pressable {
+    in property <bool> selected;
+    in property <bool> has-cover;
+    in property <image> cover;
+    height: 36px;
+    background: root.selected || root.hovered ? Theme.raised : transparent;
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 10px;
+        if root.has-cover: VerticalLayout {
+            alignment: center;
+            Cover { size: 24px; source: root.cover; }
+        }
+        Label {
+            text: root.label;
+            color: root.enabled ? Theme.text : Theme.disabled;
+            horizontal-stretch: 1;
+        }
+    }
+}
+
+export component Field inherits Rectangle {
+    in property <string> placeholder;
+    in property <bool> secret;
+    in property <bool> read-only;
+    in property <length> text-size: 14px;
+    in-out property <string> text <=> input.text;
+    callback edited(string);
+    callback accepted(string);
+    callback cancelled();
+
+    public function focus-input() {
+        input.focus();
+        input.select-all();
+    }
+
+    height: 36px;
+    border-radius: 6px;
+    background: Theme.raised;
+    border-width: input.has-focus ? 2px : 0px;
+    border-color: Theme.accent;
+    clip: true;
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        input := TextInput {
+            horizontal-stretch: 1;
+            vertical-alignment: center;
+            single-line: true;
+            read-only: root.read-only;
+            color: Theme.text;
+            selection-background-color: Theme.accent;
+            selection-foreground-color: Theme.on-accent;
+            font-size: root.text-size;
+            input-type: root.secret ? InputType.password : InputType.text;
+            accessible-role: text-input;
+            accessible-label: root.placeholder;
+            edited => { root.edited(self.text); }
+            accepted => { root.accepted(self.text); }
+            key-pressed(event) => {
+                if (event.text == Key.Escape) {
+                    root.cancelled();
+                    return accept;
+                }
+                reject
+            }
+        }
+    }
+
+    if input.text == "": Text {
+        x: 12px;
+        height: 100%;
+        vertical-alignment: center;
+        text: root.placeholder;
+        color: Theme.muted;
+        font-size: root.text-size;
+    }
+}

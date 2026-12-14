@@ -1,0 +1,240 @@
+import { ListView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Cover, Label } from "widgets.slint";
+
+export struct TrackItem {
+    uri: string,
+    title: string,
+    artist: string,
+    album: string,
+    duration: string,
+    cover-url: string,
+    cover: image,
+}
+
+export struct CollectionItem {
+    title: string,
+    subtitle: string,
+    cover: image,
+}
+
+// Elenco con una riga scelta: frecce o clic per scegliere, Invio o doppio clic per
+// aprire. Le righe stanno in una ListView, che crea solo quelle visibili.
+component PickList inherits FocusScope {
+    in property <int> count;
+    in property <length> row-height;
+    in-out property <int> selected: -1;
+    in-out property <length> scroll;
+    callback activated(int);
+
+    // L'elenco mostra altro: la riga scelta non vale più.
+    changed count => {
+        if (root.selected >= root.count) {
+            root.selected = -1;
+        }
+        if (root.count == 0) {
+            root.scroll = 0px;
+        }
+    }
+
+    // Sceglie la riga e scorre quanto basta per mostrarla.
+    function pick(index: int) {
+        root.selected = clamp(index, 0, root.count - 1);
+        if (root.selected * root.row-height < -root.scroll) {
+            root.scroll = -root.selected * root.row-height;
+        } else if ((root.selected + 1) * root.row-height > root.height - root.scroll) {
+            root.scroll = root.height - (root.selected + 1) * root.row-height;
+        }
+    }
+
+    key-pressed(event) => {
+        if (root.count == 0) {
+            return reject;
+        }
+        if (event.text == Key.DownArrow) {
+            root.pick(root.selected + 1);
+            return accept;
+        }
+        if (event.text == Key.UpArrow) {
+            root.pick(root.selected - 1);
+            return accept;
+        }
+        if (event.text == Key.Return && root.selected >= 0 && root.selected < root.count) {
+            root.activated(root.selected);
+            return accept;
+        }
+        reject
+    }
+}
+
+component Row inherits Rectangle {
+    in property <bool> selected;
+    callback picked();
+    callback activated();
+    background: selected || touch.has-hover ? Theme.raised : transparent;
+    border-radius: 4px;
+    accessible-role: list-item;
+    accessible-item-selected: selected;
+    accessible-action-default => { root.activated(); }
+
+    touch := TouchArea {
+        clicked => { root.picked(); }
+        double-clicked => { root.activated(); }
+    }
+
+    @children
+}
+
+component Cell inherits Label {
+    color: Theme.muted;
+    horizontal-stretch: 1;
+    // Senza una base comune la larghezza delle colonne dipenderebbe dal testo.
+    preferred-width: 0px;
+    min-width: 0px;
+}
+
+component HeaderCell inherits Cell {
+    font-size: 12px;
+}
+
+export component TrackTable inherits Rectangle {
+    in property <[TrackItem]> tracks;
+    in property <string> current;
+    in property <float> progress;
+    callback play(TrackItem);
+
+    VerticalLayout {
+        Rectangle {
+            height: 32px;
+            HorizontalLayout {
+                padding-left: 10px;
+                padding-right: 18px;
+                spacing: 16px;
+                HeaderCell { text: "N."; width: 40px; }
+                HeaderCell { text: "Titolo"; horizontal-stretch: 3; }
+                HeaderCell { text: "Artista"; horizontal-stretch: 2; }
+                HeaderCell { text: "Album"; horizontal-stretch: 2; }
+                HeaderCell { text: "Durata"; width: 56px; horizontal-alignment: right; }
+            }
+            Rectangle {
+                y: parent.height - 1px;
+                height: 1px;
+                background: Theme.line;
+            }
+        }
+
+        list := PickList {
+            vertical-stretch: 1;
+            count: root.tracks.length;
+            row-height: 36px;
+            activated(index) => { root.play(root.tracks[index]); }
+            ListView {
+                content-y <=> list.scroll;
+                for track[index] in root.tracks: Row {
+                    property <bool> playing: track.uri == root.current;
+                    height: 36px;
+                    selected: index == list.selected;
+                    accessible-label: track.title + ", " + track.artist;
+                    picked => {
+                        list.selected = index;
+                        list.focus();
+                    }
+                    activated => { root.play(track); }
+                    if playing: Rectangle {
+                        x: 0;
+                        width: parent.width * root.progress;
+                        background: Theme.played;
+                    }
+                    HorizontalLayout {
+                        padding-left: 10px;
+                        padding-right: 18px;
+                        spacing: 16px;
+                        Cell { text: index + 1; width: 40px; color: playing ? Theme.accent : Theme.muted; }
+                        Cell {
+                            text: track.title;
+                            horizontal-stretch: 3;
+                            color: playing ? Theme.accent : Theme.text;
+                            font-weight: playing ? 600 : 400;
+                        }
+                        Cell { text: track.artist; horizontal-stretch: 2; }
+                        Cell { text: track.album; horizontal-stretch: 2; }
+                        Cell { text: track.duration; width: 56px; horizontal-alignment: right; }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component TrackResults inherits Rectangle {
+    in property <[TrackItem]> tracks;
+    in property <string> current;
+    callback play(TrackItem);
+
+    list := PickList {
+        count: root.tracks.length;
+        row-height: 48px;
+        activated(index) => { root.play(root.tracks[index]); }
+        ListView {
+            content-y <=> list.scroll;
+            for track[index] in root.tracks: Row {
+                height: 48px;
+                selected: index == list.selected;
+                accessible-label: track.title + ", " + track.artist;
+                picked => {
+                    list.selected = index;
+                    list.focus();
+                }
+                activated => { root.play(track); }
+                HorizontalLayout {
+                    padding-left: 10px;
+                    padding-right: 18px;
+                    spacing: 12px;
+                    VerticalLayout {
+                        alignment: center;
+                        Cover { size: 32px; source: track.cover; }
+                    }
+                    Cell {
+                        text: track.title;
+                        horizontal-stretch: 3;
+                        color: track.uri == root.current ? Theme.accent : Theme.text;
+                    }
+                    Cell { text: track.artist; horizontal-stretch: 2; }
+                    Cell { text: track.duration; width: 56px; horizontal-alignment: right; }
+                }
+            }
+        }
+    }
+}
+
+// Basta un clic: aprire una raccolta non interrompe la musica.
+export component CollectionList inherits Rectangle {
+    in property <[CollectionItem]> items;
+    callback open(int);
+
+    list := PickList {
+        count: root.items.length;
+        row-height: 56px;
+        activated(index) => { root.open(index); }
+        ListView {
+            content-y <=> list.scroll;
+            for item[index] in root.items: Row {
+                height: 56px;
+                selected: index == list.selected;
+                accessible-label: item.title + ", " + item.subtitle;
+                picked => { root.open(index); }
+                HorizontalLayout {
+                    padding-left: 10px;
+                    padding-right: 18px;
+                    spacing: 12px;
+                    VerticalLayout {
+                        alignment: center;
+                        Cover { size: 40px; source: item.cover; }
+                    }
+                    Cell { text: item.title; horizontal-stretch: 3; color: Theme.text; }
+                    Cell { text: item.subtitle; horizontal-stretch: 2; }
+                }
+            }
+        }
+    }
+}

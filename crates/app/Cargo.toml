@@ -19,12 +19,18 @@ backend-soloist.workspace = true
 directories = "6.0.0"
 # Log dei crate sottostanti su stderr, attivi solo con RUST_LOG.
 env_logger = { version = "0.11", default-features = false }
+# Solo JPEG, il formato delle copertine. Già usato da Slint.
+image = { version = "0.25.10", default-features = false, features = ["jpeg"] }
+log = "0.4"
 # Apre browser e cartelle; già usato da librespot.
 open = "5.4.5"
 player-core.workspace = true
+# Stessa versione usata da rspotify, per non compilarne due.
+reqwest = { version = "0.12.28", default-features = false, features = ["default-tls"] }
 serde.workspace = true
 serde_json.workspace = true
-tokio = { workspace = true, features = ["rt-multi-thread"] }
+spotify-api.workspace = true
+tokio = { workspace = true, features = ["fs", "rt-multi-thread", "sync", "time"] }
 
 [dependencies.slint]
 version = "1.19.1"
@@ -36,6 +42,8 @@ features = [
     "backend-winit",
     # Disegna con la CPU: a finestra vuota 23 MB contro i 128 MB di femtovg (OpenGL).
     "renderer-software",
+    # Serve per le icone vettoriali.
+    "software-renderer-path",
 ]
 
 [build-dependencies]

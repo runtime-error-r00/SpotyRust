@@ -15,6 +15,8 @@ pub struct Config {
     pub backend: Option<Backend>,
     /// La chiave vera la conserva Soloist.
     pub soloist_key_saved: bool,
+    /// Identifica l'app registrata dall'utente per la Web API. Non è un segreto.
+    pub client_id: String,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -31,6 +33,7 @@ pub struct Paths {
     pub soloist_dir: PathBuf,
     pub soloist_data: PathBuf,
     pub soloist_cache: PathBuf,
+    pub covers: PathBuf,
 }
 
 impl Paths {
@@ -44,6 +47,7 @@ impl Paths {
             soloist_dir: data.join("soloist"),
             soloist_data: data.join("soloist-session"),
             soloist_cache: dirs.cache_dir().join("soloist"),
+            covers: dirs.cache_dir().join("covers"),
         };
         for dir in [&paths.config_dir, &paths.soloist_data] {
             fs::create_dir_all(dir)?;
@@ -111,6 +115,7 @@ mod tests {
             soloist_dir: root.join("soloist"),
             soloist_data: root.join("data"),
             soloist_cache: root.join("cache"),
+            covers: root.join("covers"),
         };
         fs::create_dir_all(&paths.soloist_dir).unwrap();
         paths
@@ -123,12 +128,14 @@ mod tests {
         Config {
             backend: Some(Backend::Soloist),
             soloist_key_saved: true,
+            client_id: "id".to_owned(),
         }
         .save(&paths)
         .unwrap();
         let config = Config::load(&paths).unwrap();
         assert!(config.backend == Some(Backend::Soloist));
         assert!(config.soloist_key_saved);
+        assert_eq!(config.client_id, "id");
         fs::remove_dir_all(&paths.config_dir).unwrap();
     }
 

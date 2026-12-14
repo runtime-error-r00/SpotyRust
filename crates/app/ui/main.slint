@@ -1,29 +1,207 @@
-import { Button, LineEdit, Spinner, VerticalBox, HorizontalBox } from "std-widgets.slint";
+import { ListView } from "std-widgets.slint";
+import { Theme, Icons } from "theme.slint";
+import { Action, Cover, Field, Heading, Icon, Label, Muted, NavItem, Pressable } from "widgets.slint";
+import { CollectionItem, CollectionList, TrackItem, TrackResults, TrackTable } from "lists.slint";
+import { ConnectingScreen, LibrarySetup, SoloistSetup } from "setup.slint";
+
+export { TrackItem, CollectionItem }
 
 export enum Screen { connecting, setup, player }
+export enum LibraryState { loading, unlinked, waiting, ready }
+export enum View { tracks, albums, search }
 
-component Note inherits Text {
-    color: #a0a0ab;
-    wrap: word-wrap;
+component Banner inherits Rectangle {
+    in property <string> text;
+    in property <color> text-color: Theme.text;
+    in property <string> action;
+    callback clicked();
+    background: Theme.panel;
+    HorizontalLayout {
+        padding: 10px;
+        padding-left: 24px;
+        spacing: 12px;
+        Label { text: root.text; color: root.text-color; horizontal-stretch: 1; wrap: word-wrap; }
+        Action { label: root.action; clicked => { root.clicked(); } }
+    }
 }
 
-component Heading inherits Text {
-    font-size: 16px;
-    font-weight: 600;
+component Sidebar inherits Rectangle {
+    in property <bool> ready;
+    in property <View> view;
+    in property <int> open-playlist;
+    in property <[CollectionItem]> playlists;
+    callback search();
+    callback show-saved();
+    callback show-albums();
+    callback show-playlist(int);
+
+    width: 232px;
+    background: Theme.panel;
+    VerticalLayout {
+        padding: 12px;
+        padding-top: 16px;
+        spacing: 2px;
+        Pressable {
+            height: 36px;
+            label: "Cerca";
+            enabled: root.ready;
+            background: Theme.raised;
+            clicked => { root.search(); }
+            HorizontalLayout {
+                padding-left: 10px;
+                padding-right: 10px;
+                spacing: 10px;
+                VerticalLayout {
+                    alignment: center;
+                    Icon { commands: Icons.search; }
+                }
+                Label { text: "Cerca"; horizontal-stretch: 1; }
+                Label { text: "Ctrl K"; color: Theme.muted; font-size: 12px; }
+            }
+        }
+        Rectangle { height: 14px; }
+        NavItem {
+            label: "Brani salvati";
+            enabled: root.ready;
+            selected: root.view == View.tracks && root.open-playlist == -2;
+            clicked => { root.show-saved(); }
+        }
+        NavItem {
+            label: "Album";
+            enabled: root.ready;
+            selected: root.view == View.albums;
+            clicked => { root.show-albums(); }
+        }
+        HorizontalLayout {
+            padding-left: 10px;
+            padding-top: 14px;
+            padding-bottom: 6px;
+            Heading { text: "Playlist"; font-size: 14px; }
+        }
+        ListView {
+            vertical-stretch: 1;
+            for playlist[index] in root.playlists: Rectangle {
+                height: 38px;
+                NavItem {
+                    y: 0;
+                    label: playlist.title;
+                    has-cover: true;
+                    cover: playlist.cover;
+                    selected: root.view == View.tracks && root.open-playlist == index;
+                    clicked => { root.show-playlist(index); }
+                }
+            }
+        }
+        HorizontalLayout {
+            padding-left: 10px;
+            padding-top: 10px;
+            Muted { text: "Contenuti forniti da Spotify"; font-size: 12px; }
+        }
+    }
 }
 
-// Schermate di prova della Fase 2: layout e palette arrivano con la Fase 3.
+component PlayerBar inherits Rectangle {
+    in property <string> track;
+    in property <string> title;
+    in property <string> artist;
+    in property <image> cover;
+    in property <string> position;
+    in property <string> duration;
+    in property <float> progress;
+    in property <bool> loaded;
+    in property <bool> loading;
+    in property <bool> playing;
+    callback toggle-play();
+
+    height: 80px;
+    background: Theme.panel;
+    Rectangle {
+        y: 0;
+        height: 4px;
+        background: Theme.line;
+        Rectangle {
+            x: 0;
+            width: parent.width * root.progress;
+            background: Theme.accent;
+        }
+    }
+    HorizontalLayout {
+        padding-left: 20px;
+        padding-right: 20px;
+        padding-top: 4px;
+        spacing: 12px;
+        HorizontalLayout {
+            horizontal-stretch: 1;
+            preferred-width: 0px;
+            spacing: 12px;
+            if root.track != "": VerticalLayout {
+                alignment: center;
+                Cover { size: 52px; source: root.cover; }
+            }
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 1;
+                Label { text: root.loading ? "Caricamento..." : root.title; font-weight: 600; }
+                Label { text: root.artist; color: Theme.muted; font-size: 13px; }
+            }
+        }
+        Label { text: root.position; width: 44px; color: Theme.muted; font-size: 12px; horizontal-alignment: right; }
+        VerticalLayout {
+            alignment: center;
+            Pressable {
+                width: 44px;
+                height: 44px;
+                border-radius: 8px;
+                label: root.playing ? "Pausa" : "Riproduci";
+                enabled: root.loaded;
+                background: root.loaded ? Theme.accent : Theme.raised;
+                clicked => { root.toggle-play(); }
+                Icon {
+                    width: 20px;
+                    height: 20px;
+                    commands: root.playing ? Icons.pause : Icons.play;
+                    filled: true;
+                    color: root.loaded ? Theme.on-accent : Theme.muted;
+                }
+            }
+        }
+        Label { text: root.duration; width: 44px; color: Theme.muted; font-size: 12px; }
+        Rectangle { horizontal-stretch: 1; preferred-width: 0px; }
+    }
+}
+
 export component MainWindow inherits Window {
     in property <Screen> screen: Screen.connecting;
     in property <string> message: "Avvio...";
-    in property <string> error;
+    in-out property <string> error;
 
     in property <bool> has-key;
     in property <string> soloist-dir;
 
+    in property <LibraryState> library: LibraryState.loading;
+    in-out property <string> client-id;
+    in property <string> redirect-uri;
+    in property <[CollectionItem]> playlists;
+    in property <[CollectionItem]> albums;
+    in property <[CollectionItem]> found-albums;
+    in property <[TrackItem]> tracks;
+    in property <[TrackItem]> found-tracks;
+    in-out property <View> view: View.search;
+    // Indice della playlist aperta; -1 se nessuna, -2 per i brani salvati.
+    in property <int> open-playlist: -1;
+    in property <string> view-title;
+    in property <string> view-subtitle;
+    in property <image> view-cover;
+    in-out property <string> filter-text;
+    in property <bool> searching;
+
     in property <string> track;
+    in property <string> track-title;
+    in property <string> track-artist;
+    in property <image> track-cover;
     in property <string> position: "0:00";
     in property <string> duration: "0:00";
+    in property <float> progress;
     in property <bool> loaded;
     in property <bool> loading;
     in property <bool> playing;
@@ -33,120 +211,232 @@ export component MainWindow inherits Window {
     callback open-key-page();
     callback use-soloist(string);
     callback use-librespot();
-    callback play-track(string);
+    callback open-dashboard();
+    callback connect-library(string);
+    callback show-saved();
+    callback show-albums();
+    callback show-playlist(int);
+    callback show-album(int);
+    callback show-found-album(int);
+    callback open-in-spotify();
+    callback filter(string);
+    callback search(string);
+    callback search-accepted(string);
+    callback play(TrackItem);
     callback toggle-play();
 
     title: "Oxide";
-    preferred-width: 1100px;
-    preferred-height: 720px;
-    min-width: 640px;
-    min-height: 560px;
-    background: #121216;
+    preferred-width: 1280px;
+    preferred-height: 800px;
+    min-width: 820px;
+    min-height: 600px;
+    background: Theme.background;
+    forward-focus: keys;
 
-    VerticalLayout {
-        alignment: center;
+    // Quando sparisce l'elemento attivo nessuno riceverebbe più le scorciatoie.
+    changed screen => { keys.focus(); }
+    changed library => { keys.focus(); }
+    changed view => {
+        if (root.view != View.search) {
+            keys.focus();
+        }
+    }
 
-        HorizontalLayout {
-            alignment: center;
+    function open-search() {
+        root.view = View.search;
+        search-field.focus-input();
+    }
 
-            VerticalBox {
-                width: 560px;
-                spacing: 16px;
+    if root.screen == Screen.connecting: ConnectingScreen { message: root.message; }
+    if root.screen == Screen.setup: SoloistSetup {
+        has-key: root.has-key;
+        dir: root.soloist-dir;
+        open-download-page => { root.open-download-page(); }
+        open-dir => { root.open-soloist-dir(); }
+        open-key-page => { root.open-key-page(); }
+        use-soloist(key) => { root.use-soloist(key); }
+        use-librespot => { root.use-librespot(); }
+    }
 
-                if root.screen == Screen.connecting: VerticalBox {
-                    spacing: 16px;
-                    Spinner { indeterminate: true; }
-                    Text {
+    keys := FocusScope {
+        visible: root.screen == Screen.player;
+        // Vista prima degli altri elementi: vale anche mentre si scrive.
+        capture-key-pressed(event) => {
+            if (event.modifiers.control && event.text == "k" && root.library == LibraryState.ready) {
+                root.open-search();
+                return accept;
+            }
+            reject
+        }
+        key-pressed(event) => {
+            if (event.text == Key.Space && root.loaded) {
+                root.toggle-play();
+                return accept;
+            }
+            reject
+        }
+
+        VerticalLayout {
+            HorizontalLayout {
+                vertical-stretch: 1;
+                Sidebar {
+                    ready: root.library == LibraryState.ready;
+                    view: root.view;
+                    open-playlist: root.open-playlist;
+                    playlists: root.playlists;
+                    search => { root.open-search(); }
+                    show-saved => { root.show-saved(); }
+                    show-albums => { root.show-albums(); }
+                    show-playlist(index) => { root.show-playlist(index); }
+                }
+
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    if root.message != "": Banner {
                         text: root.message;
-                        wrap: word-wrap;
-                        horizontal-alignment: center;
-                    }
-                }
-
-                if root.screen == Screen.setup: VerticalBox {
-                    spacing: 10px;
-
-                    Heading { text: "1. Scarica Soloist"; }
-                    Note { text: "È il player ufficiale di Spotify. Scarica la versione per il tuo sistema ed estrai l'archivio in:"; }
-                    Text { text: root.soloist-dir; wrap: word-wrap; }
-                    HorizontalBox {
-                        padding: 0;
-                        alignment: start;
-                        Button { text: "Pagina di download"; clicked => { root.open-download-page(); } }
-                        Button { text: "Apri cartella"; clicked => { root.open-soloist-dir(); } }
-                    }
-
-                    Rectangle { height: 8px; }
-                    Heading { text: "2. Crea la tua API key"; }
-                    Note { text: "Serve Spotify Premium. La chiave è personale e resta su questo computer."; }
-                    HorizontalBox {
-                        padding: 0;
-                        key := LineEdit {
-                            horizontal-stretch: 1;
-                            input-type: password;
-                            placeholder-text: root.has-key ? "Già salvata: lascia vuoto per tenerla" : "Incolla qui la API key";
-                            accepted(text) => { root.use-soloist(text); }
-                        }
-                        Button { text: "Crea chiave"; clicked => { root.open-key-page(); } }
-                    }
-
-                    Rectangle { height: 8px; }
-                    Button {
-                        text: "Continua";
-                        primary: true;
-                        enabled: root.has-key || key.text != "";
-                        clicked => { root.use-soloist(key.text); }
-                    }
-                    Button {
-                        text: "Usa librespot: solo login, ma non suona con molti account recenti";
-                        clicked => { root.use-librespot(); }
-                    }
-                }
-
-                if root.screen == Screen.player: VerticalBox {
-                    spacing: 16px;
-                    if root.message != "": Note { text: root.message; }
-                    if root.message != "": Button {
-                        text: "Pagina di download";
+                        action: "Pagina di download";
                         clicked => { root.open-download-page(); }
                     }
-                    HorizontalBox {
-                        padding: 0;
-                        input := LineEdit {
-                            horizontal-stretch: 1;
-                            placeholder-text: "Link o URI di un brano";
-                            accepted(text) => { root.play-track(text); }
-                        }
-                        Button {
-                            text: "Riproduci";
-                            enabled: input.text != "";
-                            clicked => { root.play-track(input.text); }
-                        }
+                    if root.error != "": Banner {
+                        text: root.error;
+                        text-color: Theme.error;
+                        action: "Chiudi";
+                        clicked => { root.error = ""; }
                     }
-                    Text {
-                        text: root.loading ? "Caricamento..." : root.track;
-                        horizontal-alignment: center;
-                        overflow: elide;
-                    }
-                    Text {
-                        text: root.position + " / " + root.duration;
-                        horizontal-alignment: center;
-                    }
-                    Button {
-                        text: root.playing ? "Pausa" : "Play";
-                        primary: true;
-                        enabled: root.loaded;
-                        clicked => { root.toggle-play(); }
-                    }
-                }
 
-                if root.error != "": Text {
-                    text: root.error;
-                    color: #ff8a80;
-                    wrap: word-wrap;
-                    horizontal-alignment: center;
+                    Rectangle {
+                        vertical-stretch: 1;
+
+                        if root.library == LibraryState.loading: ConnectingScreen {
+                            message: "Carico la libreria...";
+                        }
+                        if root.library == LibraryState.unlinked || root.library == LibraryState.waiting: LibrarySetup {
+                            waiting: root.library == LibraryState.waiting;
+                            client-id <=> root.client-id;
+                            redirect-uri: root.redirect-uri;
+                            open-dashboard => { root.open-dashboard(); }
+                            connect(id) => { root.connect-library(id); }
+                        }
+
+                        // Sempre presente, così Ctrl K trova il campo e il testo resta.
+                        VerticalLayout {
+                            visible: root.library == LibraryState.ready && root.view == View.search;
+                            padding: 24px;
+                            spacing: 12px;
+                            search-field := Field {
+                                height: 48px;
+                                text-size: 18px;
+                                placeholder: "Brano, artista, album o link di un brano";
+                                edited(text) => { root.search(text); }
+                                accepted(text) => { root.search-accepted(text); }
+                                cancelled => { keys.focus(); }
+                            }
+                            if root.found-tracks.length == 0 && root.found-albums.length == 0: Muted {
+                                vertical-stretch: 1;
+                                text: search-field.text == "" ? "Scrivi per cercare. Invio suona il primo brano." : root.searching ? "Cerco..." : "Nessun risultato.";
+                            }
+                            if root.found-tracks.length > 0: Heading { text: "Brani"; }
+                            if root.found-tracks.length > 0: TrackResults {
+                                vertical-stretch: 3;
+                                tracks: root.found-tracks;
+                                current: root.track;
+                                play(track) => { root.play(track); }
+                            }
+                            if root.found-albums.length > 0: Heading { text: "Album"; }
+                            if root.found-albums.length > 0: CollectionList {
+                                vertical-stretch: 2;
+                                items: root.found-albums;
+                                open(index) => { root.show-found-album(index); }
+                            }
+                        }
+
+                        if root.library == LibraryState.ready && root.view == View.albums: VerticalLayout {
+                            padding: 24px;
+                            spacing: 16px;
+                            Label { text: "Album"; font-size: 28px; font-weight: 650; }
+                            CollectionList {
+                                vertical-stretch: 1;
+                                items: root.albums;
+                                open(index) => { root.show-album(index); }
+                            }
+                        }
+
+                        if root.library == LibraryState.ready && root.view == View.tracks: VerticalLayout {
+                            HorizontalLayout {
+                                padding: 24px;
+                                padding-bottom: 20px;
+                                spacing: 20px;
+                                Cover { size: 104px; source: root.view-cover; }
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    spacing: 4px;
+                                    Label { text: root.view-title; font-size: 28px; font-weight: 650; }
+                                    Label { text: root.view-subtitle; color: Theme.muted; }
+                                    HorizontalLayout {
+                                        padding-top: 8px;
+                                        spacing: 8px;
+                                        Action {
+                                            label: "Riproduci";
+                                            primary: true;
+                                            enabled: root.tracks.length > 0;
+                                            clicked => { root.play(root.tracks[0]); }
+                                        }
+                                        Action { label: "Apri in Spotify"; clicked => { root.open-in-spotify(); } }
+                                        Rectangle { horizontal-stretch: 1; }
+                                        Field {
+                                            preferred-width: 200px;
+                                            min-width: 100px;
+                                            max-width: 200px;
+                                            placeholder: "Filtra";
+                                            text <=> root.filter-text;
+                                            edited(text) => { root.filter(text); }
+                                            cancelled => {
+                                                root.filter-text = "";
+                                                root.filter("");
+                                                keys.focus();
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            HorizontalLayout {
+                                vertical-stretch: 1;
+                                padding-left: 14px;
+                                padding-right: 6px;
+                                TrackTable {
+                                    tracks: root.tracks;
+                                    current: root.track;
+                                    progress: root.progress;
+                                    play(track) => { root.play(track); }
+                                }
+                            }
+                        }
+                    }
                 }
             }
+
+            PlayerBar {
+                track: root.track;
+                title: root.track-title;
+                artist: root.track-artist;
+                cover: root.track-cover;
+                position: root.position;
+                duration: root.duration;
+                progress: root.progress;
+                loaded: root.loaded;
+                loading: root.loading;
+                playing: root.playing;
+                toggle-play => { root.toggle-play(); }
+            }
         }
+    }
+
+    if root.screen != Screen.player && root.error != "": Text {
+        y: parent.height - self.height - 24px;
+        width: parent.width - 48px;
+        text: root.error;
+        color: Theme.error;
+        wrap: word-wrap;
+        horizontal-alignment: center;
     }
 }

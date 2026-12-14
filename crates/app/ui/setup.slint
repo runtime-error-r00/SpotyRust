@@ -1,0 +1,98 @@
+import { Spinner } from "std-widgets.slint";
+import { Action, Field, Heading, Label, Muted } from "widgets.slint";
+
+component Centered inherits Rectangle {
+    HorizontalLayout {
+        alignment: center;
+        VerticalLayout {
+            alignment: center;
+            width: 560px;
+            spacing: 12px;
+            @children
+        }
+    }
+}
+
+export component ConnectingScreen inherits Centered {
+    in property <string> message;
+    HorizontalLayout {
+        alignment: center;
+        Spinner { indeterminate: true; }
+    }
+    Muted { text: root.message; horizontal-alignment: center; }
+}
+
+export component SoloistSetup inherits Centered {
+    in property <bool> has-key;
+    in property <string> dir;
+    callback open-download-page();
+    callback open-dir();
+    callback open-key-page();
+    callback use-soloist(string);
+    callback use-librespot();
+
+    Heading { text: "1. Scarica Soloist"; }
+    Muted { text: "È il player ufficiale di Spotify. Scarica la versione per il tuo sistema ed estrai l'archivio in:"; }
+    Label { text: root.dir; wrap: word-wrap; }
+    HorizontalLayout {
+        alignment: start;
+        spacing: 8px;
+        Action { label: "Pagina di download"; clicked => { root.open-download-page(); } }
+        Action { label: "Apri cartella"; clicked => { root.open-dir(); } }
+    }
+
+    Rectangle { height: 8px; }
+    Heading { text: "2. Crea la tua API key"; }
+    Muted { text: "Serve Spotify Premium. La chiave è personale e resta su questo computer."; }
+    HorizontalLayout {
+        spacing: 8px;
+        key := Field {
+            horizontal-stretch: 1;
+            secret: true;
+            placeholder: root.has-key ? "Già salvata: lascia vuoto per tenerla" : "Incolla qui la API key";
+            accepted(text) => { root.use-soloist(text); }
+        }
+        Action { label: "Crea chiave"; clicked => { root.open-key-page(); } }
+    }
+
+    Rectangle { height: 8px; }
+    Action {
+        label: "Continua";
+        primary: true;
+        enabled: root.has-key || key.text != "";
+        clicked => { root.use-soloist(key.text); }
+    }
+    Action {
+        label: "Usa librespot: solo login, ma non suona con molti account recenti";
+        clicked => { root.use-librespot(); }
+    }
+}
+
+export component LibrarySetup inherits Centered {
+    in property <bool> waiting;
+    in-out property <string> client-id;
+    in property <string> redirect-uri;
+    callback open-dashboard();
+    callback connect(string);
+
+    Heading { text: "Collega la tua libreria"; }
+    Muted { text: "Per leggere playlist e brani, Spotify chiede a ogni utente di registrare la propria app. Si fa una volta sola."; }
+    HorizontalLayout {
+        alignment: start;
+        Action { label: "Apri la dashboard di Spotify"; clicked => { root.open-dashboard(); } }
+    }
+    Muted { text: "Crea un'app di nome Oxide, seleziona Web API e usa questo Redirect URI:"; }
+    Field { text: root.redirect-uri; placeholder: "Redirect URI"; read-only: true; }
+    Muted { text: "Copia qui il Client ID. Il Client Secret non serve: non incollarlo."; }
+    id := Field {
+        text <=> root.client-id;
+        placeholder: "Client ID";
+        accepted(text) => { root.connect(text); }
+    }
+    Action {
+        label: root.waiting ? "Completa l'accesso nel browser" : "Collega";
+        primary: true;
+        enabled: !root.waiting && id.text != "";
+        clicked => { root.connect(id.text); }
+    }
+}

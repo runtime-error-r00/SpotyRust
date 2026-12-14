@@ -17,7 +17,8 @@ due motori audio, scelti al primo avvio:
   [nega le chiavi audio](https://github.com/librespot-org/librespot/issues/1649):
   l'accesso riesce ma nessun brano suona.
 
-Stato: **Fase 2**, configurazione e riproduzione di un brano alla volta.
+Stato: **Fase 4**, playlist, brani salvati, album e ricerca. La riproduzione è
+ancora di un brano alla volta: coda, precedente e successivo arrivano nella Fase 5.
 
 ## Requisiti
 
@@ -69,20 +70,38 @@ cargo test --workspace
 3. Premi **Continua**. La prima volta apri l'app Spotify sul telefono o sul PC,
    nella stessa rete, e scegli `Oxide` tra i dispositivi. Se Windows chiede di
    consentire la rete a Soloist, accetta solo per le reti private.
-4. Incolla il link di un brano (in Spotify: Condividi, Copia link) o il suo URI
-   `spotify:track:...` e premi Invio.
+4. Collega la libreria come spiegato sotto.
 
 Ogni versione di Soloist **scade dopo 90 giorni**: l'app avvisa 14 giorni prima,
 basta estrarre quella nuova al posto della vecchia ad app chiusa. Se l'app viene chiusa
 forzatamente Soloist può restare attivo e impedire l'avvio successivo: in quel caso
 termina il processo `soloist`.
 
+## Collegare la libreria
+
+Playlist e ricerca usano la Web API di Spotify, che chiede a ogni utente di
+registrare la propria app:
+
+1. Nella [dashboard](https://developer.spotify.com/dashboard) crea un'app di nome
+   `Oxide`, seleziona **Web API** e usa `http://127.0.0.1:8000/callback` come
+   Redirect URI.
+2. Copia il **Client ID** nell'app, premi **Collega** e completa l'accesso nel
+   browser. Il Client Secret non serve.
+
+L'app chiede solo di leggere playlist e libreria. Il Client ID si può dare anche con
+la variabile d'ambiente `OXIDE_CLIENT_ID`. Le playlist create da Spotify non sono
+disponibili: la Web API non le fornisce.
+
+Scorciatoie: `Ctrl K` cerca, `Spazio` riproduce o mette in pausa, frecce e `Invio`
+scelgono e suonano un brano. Nella ricerca si può incollare anche il link di un brano.
+
 ## Dati salvati
 
 | | Windows | Ubuntu |
 |---|---|---|
-| Impostazioni, accesso di librespot | `%LOCALAPPDATA%\oxide\config` | `~/.config/oxide` |
+| Impostazioni, accesso alla Web API e di librespot | `%LOCALAPPDATA%\oxide\config` | `~/.config/oxide` |
 | Soloist, la sua sessione e la API key | `%LOCALAPPDATA%\oxide\data` | `~/.local/share/oxide` |
+| Copertine, al massimo circa 100 MB | `%LOCALAPPDATA%\oxide\cache` | `~/.cache/oxide` |
 
 Sono fuori dal repository. Chi li legge può usare il tuo account: non
 condividerli. Per ripartire da zero cancella quelle cartelle.
@@ -95,7 +114,8 @@ Se qualcosa non va, i log si attivano con `RUST_LOG=info` (in PowerShell
 livelli `debug` e `trace`: contengono il nome utente e possono contenere token.
 
 L'interfaccia è disegnata con la CPU: a finestra vuota occupa circa 23 MB contro i
-128 MB del renderer OpenGL. Durante la riproduzione, su Windows 11 in release:
+128 MB del renderer OpenGL. Durante la riproduzione, su Windows 11 in release
+(misure della Fase 2, senza libreria):
 
 | | RAM (working set) |
 |---|---|
@@ -114,7 +134,7 @@ gli artefatti su un disco NTFS o ext4 con la variabile `CARGO_TARGET_DIR`.
 | `player-core` | Trait `Player`, `PlayerEvent`, `TrackUri`. Non conosce nessun backend. |
 | `backend-soloist` | Avvia Soloist e implementa `Player` tramite il suo WebSocket locale. |
 | `backend-librespot` | Accesso a Spotify e implementazione di `Player` con librespot. |
-| `spotify-api` | Wrapper sottile su rspotify (Fase 4). |
+| `spotify-api` | Playlist, libreria e ricerca tramite la Web API. rspotify gestisce accesso e rete. |
 | `app` | Interfaccia Slint e stato dell'applicazione. Usa la riproduzione solo tramite `Player`; il backend è scelto in `backend.rs`. |
 
 I comandi vanno dall'app al backend con i metodi di `Player`, che accodano e
