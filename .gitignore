@@ -1,5 +1,8 @@
 /target/
 
+# Percorso degli artefatti, diverso su ogni PC.
+/.cargo/config.toml
+
 # Credenziali e config locali: vivono nella cartella utente, mai nel repo.
 .env
 .env.*
