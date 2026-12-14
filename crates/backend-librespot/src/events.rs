@@ -1,10 +1,10 @@
 //! Traduzione degli eventi di librespot in [`PlayerEvent`].
 
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant};
 
 use librespot_core::SpotifyUri;
 use librespot_playback::player::{PlayerEvent as EngineEvent, PlayerEventChannel};
-use player_core::{EndReason, EventSender, PlayerEvent, TrackUri};
+use player_core::{EndReason, EventSender, ListenTracker, PlayerEvent, TrackUri};
 
 /// librespot segnala la fine allo stesso modo anche quando un errore interrompe il
 /// brano: se manca più di così, non è arrivato in fondo.
@@ -25,19 +25,9 @@ pub(crate) async fn forward(mut engine: PlayerEventChannel, events: EventSender)
     }
 }
 
-/// Un ascolto in corso, dall'avvio del brano alla sua fine.
-struct Listen {
-    track: TrackUri,
-    started_at: SystemTime,
-    /// Tempo accumulato fino all'ultima pausa.
-    listened: Duration,
-    /// Da quando suona senza interruzioni; `None` in pausa.
-    playing_since: Option<Instant>,
-}
-
 #[derive(Default)]
 struct Translator {
-    current: Option<Listen>,
+    listens: ListenTracker,
     /// Durata e posizione dell'ultimo brano caricato.
     duration: Duration,
     position: Duration,
@@ -59,9 +49,7 @@ impl Translator {
             } => self.playing(&track_id, position_ms, now),
             EngineEvent::Paused { position_ms, .. } => {
                 let position = self.moved_to(position_ms);
-                if let Some(listen) = &mut self.current {
-                    listen.stop_clock(now);
-                }
+                self.listens.pause(now);
                 vec![PlayerEvent::Paused { position }]
             }
             EngineEvent::PositionChanged { position_ms, .. }
@@ -94,26 +82,15 @@ impl Translator {
 
     fn playing(&mut self, track: &SpotifyUri, position_ms: u32, now: Instant) -> Vec<PlayerEvent> {
         let position = self.moved_to(position_ms);
-        if let Some(listen) = &mut self.current {
-            listen.playing_since.get_or_insert(now);
+        if self.listens.track().is_some() {
+            self.listens.resume(now);
             return vec![PlayerEvent::Resumed { position }];
         }
         let Some(track) = to_track_uri(track) else {
             return vec![];
         };
-        let started_at = SystemTime::now();
-        self.current = Some(Listen {
-            track: track.clone(),
-            started_at,
-            listened: Duration::ZERO,
-            playing_since: Some(now),
-        });
         vec![
-            PlayerEvent::TrackStarted {
-                track,
-                started_at,
-                duration: self.duration,
-            },
+            self.listens.start(track, self.duration, now),
             PlayerEvent::Position { position },
         ]
     }
@@ -123,36 +100,18 @@ impl Translator {
         self.position
     }
 
-    /// Chiude l'ascolto in corso; niente se era già chiuso.
     fn end(&mut self, reason: EndReason, now: Instant) -> Vec<PlayerEvent> {
-        let Some(mut listen) = self.current.take() else {
-            return vec![];
-        };
-        listen.stop_clock(now);
-        vec![PlayerEvent::TrackEnded {
-            track: listen.track,
-            started_at: listen.started_at,
-            listened: listen.listened,
-            reason,
-        }]
+        self.listens.end(reason, now).into_iter().collect()
     }
 
     fn fail(&mut self, message: &str, now: Instant) -> Vec<PlayerEvent> {
-        let track = self.current.as_ref().map(|listen| listen.track.clone());
+        let track = self.listens.track().cloned();
         let mut events = self.end(EndReason::Failed, now);
         events.push(PlayerEvent::Error {
             track,
             message: message.to_owned(),
         });
         events
-    }
-}
-
-impl Listen {
-    fn stop_clock(&mut self, now: Instant) {
-        if let Some(since) = self.playing_since.take() {
-            self.listened += now - since;
-        }
     }
 }
 

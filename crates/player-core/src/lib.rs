@@ -4,9 +4,11 @@
 //! implementazione di [`Player`].
 
 mod event;
+mod listen;
 mod track;
 
 pub use event::{EndReason, EventReceiver, EventSender, PlayerEvent, event_channel};
+pub use listen::ListenTracker;
 pub use track::{InvalidTrackUri, TrackUri};
 
 use std::time::Duration;
