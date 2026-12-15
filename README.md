@@ -9,9 +9,9 @@ Progetto personale, non affiliato a Spotify. L'audio lo suona
 [Soloist](https://developer.spotify.com/documentation/soloist), il player headless
 ufficiale di Spotify: ogni utente lo scarica da Spotify e crea la propria API key.
 
-Stato: **Fase 6**, playlist, brani salvati, album, ricerca, player completo con
+Stato: **Fase 7**, playlist, brani salvati, album, ricerca, player completo con
 coda, scorciatoie modificabili, mini player sempre in primo piano e tasti
-multimediali.
+multimediali. Se Soloist si chiude da solo, Oxide lo riavvia.
 
 ## Requisiti
 
@@ -129,17 +129,20 @@ Se qualcosa non va, i log si attivano con `RUST_LOG=info` (in PowerShell
 livelli `debug` e `trace`: contengono il nome utente e possono contenere token.
 
 L'interfaccia è disegnata con la CPU: a finestra vuota occupa circa 23 MB contro i
-128 MB del renderer OpenGL. Su Windows 11 in release, con le playlist e le copertine caricate e nessun brano
-in riproduzione: Oxide 77 MB, di cui 40 MB privati (il resto sono librerie di
-sistema condivise, in parte per il riquadro multimediale), Soloist 71 MB. Durante la riproduzione
-(misure della Fase 2, senza libreria):
+128 MB del renderer OpenGL. Misure su Windows 11 in release, con playlist e copertine
+caricate, per 30 secondi (CPU in percentuale di un core):
 
-| | RAM (working set) |
-|---|---|
-| Oxide | 32 MB |
-| Soloist | 81 MB |
-| **Totale** | **113 MB** |
-| App ufficiale, per confronto | 1035 MB |
+| | A riposo | Durante l'ascolto | Ascolto, finestra ridotta a icona |
+|---|---|---|---|
+| Oxide, CPU | 0,1% | 0,05% | 0,2% |
+| Oxide, RAM (working set / privata) | 77 / 40 MB | 80 / 43 MB | 80 / 43 MB |
+| Soloist, CPU | 0,4% | 0,7% | 0,3% |
+| Soloist, RAM (working set / privata) | 65 / 37 MB | 77 / 46 MB | 77 / 46 MB |
+
+In totale circa 157 MB durante l'ascolto, contro i 1035 MB misurati per l'app
+ufficiale. Il working set comprende librerie di sistema condivise con altri
+programmi, in parte quelle del riquadro multimediale; la RAM privata è quella
+usata solo da Oxide e Soloist.
 
 Se il progetto sta su un disco exFAT la compilazione è lenta: conviene spostare
 gli artefatti su un disco NTFS o ext4 con la variabile `CARGO_TARGET_DIR`.
