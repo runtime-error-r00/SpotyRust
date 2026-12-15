@@ -5,9 +5,12 @@
 
 use std::time::{Duration, Instant};
 
-use player_core::{EndReason, ListenTracker, PlayerEvent, TrackUri};
+use player_core::{EndReason, ListenTracker, PlayerEvent, QueueItem, Repeat, TrackUri};
 
-use crate::protocol::{Entity, Event, Position, Status};
+use crate::{
+    connection::from_percent,
+    protocol::{Entity, Event, Options, Position, QueueEntry, Status},
+};
 
 /// Soloist non dice perché un brano è finito: se mancava meno di così, era finito
 /// da solo, altrimenti è stato saltato.
@@ -23,6 +26,10 @@ pub struct State {
     shown: Option<Status>,
     position: Anchor,
     listens: ListenTracker,
+    /// Ultimi valori comunicati: Soloist li manda a pezzi, l'app li riceve insieme.
+    settings: (u16, bool, Repeat),
+    upcoming: Vec<QueueItem>,
+    context: Option<String>,
 }
 
 /// Posizione nota a un certo istante: quella attuale si calcola da qui.
@@ -45,6 +52,9 @@ impl State {
                 speed: 0.0,
             },
             listens: ListenTracker::default(),
+            settings: (0, false, Repeat::Off),
+            upcoming: vec![],
+            context: None,
         }
     }
 
@@ -55,10 +65,16 @@ impl State {
             Event::PlaybackState {
                 status,
                 item,
+                context,
                 position,
+                volume,
+                options,
                 is_active,
             } => {
                 self.active = is_active;
+                let (old_volume, ..) = self.settings;
+                self.set_settings(volume.map_or(old_volume, from_percent), options, &mut out);
+                self.set_context(context, &mut out);
                 self.set_item(item, now, &mut out);
                 if let Some(position) = position {
                     self.set_position(&position, now, unix_ms, &mut out);
@@ -82,6 +98,18 @@ impl State {
                 track: None,
                 message: format!("Soloist: {message}"),
             }),
+            Event::VolumeChanged { volume } => {
+                self.set_settings(from_percent(volume), None, &mut out);
+            }
+            Event::OptionsChanged { options } => {
+                let (volume, ..) = self.settings;
+                self.set_settings(volume, Some(options), &mut out);
+            }
+            Event::ContextChanged { context } => self.set_context(context, &mut out),
+            Event::QueueChanged { upcoming } => {
+                self.upcoming = upcoming.into_iter().filter_map(queue_item).collect();
+                out.push(self.queue_event());
+            }
             Event::AuthState { is_active, .. } | Event::DeviceChanged { is_active } => {
                 self.active = is_active;
             }
@@ -119,6 +147,46 @@ impl State {
 
     pub fn listening_to(&self, track: &TrackUri) -> bool {
         self.listens.track() == Some(track)
+    }
+
+    fn set_settings(&mut self, volume: u16, options: Option<Options>, out: &mut Vec<PlayerEvent>) {
+        let (_, shuffle, repeat) = self.settings;
+        let (shuffle, repeat) = match options {
+            Some(options) => (
+                options.shuffle,
+                match &*options.repeat {
+                    "context" => Repeat::Context,
+                    "track" => Repeat::Track,
+                    _ => Repeat::Off,
+                },
+            ),
+            None => (shuffle, repeat),
+        };
+        if self.settings != (volume, shuffle, repeat) {
+            self.settings = (volume, shuffle, repeat);
+            out.push(PlayerEvent::Settings {
+                volume,
+                shuffle,
+                repeat,
+            });
+        }
+    }
+
+    fn set_context(&mut self, context: Option<Entity>, out: &mut Vec<PlayerEvent>) {
+        let context = context
+            .map(|entity| entity.uri)
+            .filter(|uri| !uri.is_empty());
+        if self.context != context {
+            self.context = context;
+            out.push(self.queue_event());
+        }
+    }
+
+    fn queue_event(&self) -> PlayerEvent {
+        PlayerEvent::Queue {
+            upcoming: self.upcoming.clone(),
+            context: self.context.clone(),
+        }
     }
 
     fn set_item(&mut self, entity: Option<Entity>, now: Instant, out: &mut Vec<PlayerEvent>) {
@@ -231,6 +299,31 @@ impl State {
             _ => position,
         }
     }
+}
+
+/// Solo i brani: podcast e pubblicità non si possono mostrare come tali.
+fn queue_item(entry: QueueEntry) -> Option<QueueItem> {
+    let item = entry.item;
+    let names: Vec<_> = item
+        .decorations
+        .creators
+        .into_iter()
+        .map(|creator| creator.entity.decorations.identity.name)
+        .collect();
+    let covers = item.decorations.visual_identity.cover;
+    // La più piccola basta per le righe della coda.
+    let cover = covers
+        .iter()
+        .find(|cover| cover.size == "small")
+        .or(covers.first())
+        .map(|cover| cover.url.clone());
+    Some(QueueItem {
+        track: item.uri.parse().ok()?,
+        title: item.decorations.identity.name,
+        artist: names.join(", "),
+        cover,
+        queued: entry.source == "queue",
+    })
 }
 
 /// I valori negativi diventano zero.
@@ -380,5 +473,69 @@ mod tests {
         assert!(h.at(0, &track_changed("spotify:episode:x")).is_empty());
         assert!(h.at(0, &status("playing")).is_empty());
         assert!(h.state.is_playing_unknown());
+    }
+
+    #[test]
+    fn settings_arrive_together() {
+        let mut h = Harness::new();
+        let events = h.at(0, r#"{"type":"volume_changed","volume":100}"#);
+        assert_eq!(
+            events,
+            [PlayerEvent::Settings {
+                volume: u16::MAX,
+                shuffle: false,
+                repeat: Repeat::Off
+            }]
+        );
+        let options = r#"{"type":"options_changed","options":{"shuffle":true,"repeat":"track"}}"#;
+        assert!(matches!(
+            &h.at(1, options)[..],
+            [PlayerEvent::Settings {
+                volume: u16::MAX,
+                shuffle: true,
+                repeat: Repeat::Track
+            }]
+        ));
+        assert!(h.at(2, options).is_empty());
+    }
+
+    #[test]
+    fn queue_keeps_only_tracks_with_their_details() {
+        let mut h = Harness::new();
+        let entry = |uri: &str, source: &str| {
+            format!(
+                r#"{{"uid":"u","source":"{source}","item":{{"uri":"{uri}","decorations":{{
+                "identity":{{"name":"Titolo"}},
+                "visual_identity":{{"cover":[{{"url":"grande","size":"large"}},{{"url":"piccola","size":"small"}}]}},
+                "creators":[{{"entity":{{"uri":"a","decorations":{{"identity":{{"name":"A"}}}}}}}},
+                            {{"entity":{{"uri":"b","decorations":{{"identity":{{"name":"B"}}}}}}}}]}}}}}}"#
+            )
+        };
+        let message = format!(
+            r#"{{"type":"queue_changed","previous":[],"upcoming":[{},{}]}}"#,
+            entry(A, "queue"),
+            entry("spotify:episode:x", "context")
+        );
+        let events = h.at(0, &message);
+        let [
+            PlayerEvent::Queue {
+                upcoming,
+                context: None,
+            },
+        ] = &events[..]
+        else {
+            panic!("{events:?}");
+        };
+        assert_eq!(upcoming.len(), 1);
+        let item = &upcoming[0];
+        assert_eq!(item.track.as_str(), A);
+        assert_eq!((&*item.title, &*item.artist), ("Titolo", "A, B"));
+        assert_eq!(item.cover.as_deref(), Some("piccola"));
+        assert!(item.queued);
+        let context = r#"{"type":"context_changed","context":{"uri":"spotify:playlist:p"}}"#;
+        assert!(matches!(
+            &h.at(1, context)[..],
+            [PlayerEvent::Queue { context: Some(uri), .. }] if uri == "spotify:playlist:p"
+        ));
     }
 }

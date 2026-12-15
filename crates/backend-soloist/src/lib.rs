@@ -14,7 +14,7 @@ use std::{
     time::Duration,
 };
 
-use player_core::{EventSender, Player, PlayerError, TrackUri};
+use player_core::{EventSender, Player, PlayerError, Repeat, TrackUri};
 use tokio::{
     io::{AsyncBufReadExt, AsyncRead, AsyncWriteExt, BufReader},
     process::{Child, Command},
@@ -138,6 +138,26 @@ impl Player for SoloistPlayer {
 
     fn set_volume(&self, volume: u16) -> Result<(), PlayerError> {
         self.send(Request::Volume(volume))
+    }
+
+    fn next(&self) -> Result<(), PlayerError> {
+        self.send(Request::Next)
+    }
+
+    fn previous(&self) -> Result<(), PlayerError> {
+        self.send(Request::Previous)
+    }
+
+    fn set_shuffle(&self, enabled: bool) -> Result<(), PlayerError> {
+        self.send(Request::Shuffle(enabled))
+    }
+
+    fn set_repeat(&self, repeat: Repeat) -> Result<(), PlayerError> {
+        self.send(Request::Repeat(repeat))
+    }
+
+    fn add_to_queue(&self, track: &TrackUri) -> Result<(), PlayerError> {
+        self.send(Request::Queue(track.clone()))
     }
 }
 

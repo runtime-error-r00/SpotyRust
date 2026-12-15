@@ -31,11 +31,43 @@ pub enum PlayerEvent {
         listened: Duration,
         reason: EndReason,
     },
+    /// Volume, casuale e ripetizione: possono cambiare anche da un altro dispositivo.
+    Settings {
+        /// Stessa scala di [`crate::Player::set_volume`].
+        volume: u16,
+        shuffle: bool,
+        repeat: Repeat,
+    },
+    /// Prossimi brani nell'ordine in cui suoneranno.
+    Queue {
+        upcoming: Vec<QueueItem>,
+        /// URI della playlist o dell'album da cui proseguono, se c'è.
+        context: Option<String>,
+    },
     /// Testo già pronto per l'utente; `track` manca se l'errore non riguarda un brano.
     Error {
         track: Option<TrackUri>,
         message: String,
     },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Repeat {
+    #[default]
+    Off,
+    /// Ricomincia la playlist o l'album alla fine.
+    Context,
+    Track,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct QueueItem {
+    pub track: TrackUri,
+    pub title: String,
+    pub artist: String,
+    pub cover: Option<String>,
+    /// Aggiunto dall'utente alla coda, non preso dalla playlist o dall'album.
+    pub queued: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

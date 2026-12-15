@@ -3,7 +3,7 @@
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use futures_util::{SinkExt, StreamExt};
-use player_core::{EndReason, EventSender, PlayerEvent, TrackUri};
+use player_core::{EndReason, EventSender, PlayerEvent, Repeat, TrackUri};
 use tokio::{
     net::TcpStream,
     sync::mpsc,
@@ -31,6 +31,11 @@ pub enum Request {
     Seek(Duration),
     Stop,
     Volume(u16),
+    Next,
+    Previous,
+    Shuffle(bool),
+    Repeat(Repeat),
+    Queue(TrackUri),
 }
 
 pub async fn open(port: u16) -> Result<Socket, SoloistError> {
@@ -77,7 +82,7 @@ pub async fn run(
     };
     let mut ticks = interval(POSITION_INTERVAL);
     ticks.set_missed_tick_behavior(MissedTickBehavior::Delay);
-    let mut commands = vec![Command::GetState];
+    let mut commands = vec![Command::GetState, Command::GetQueue];
     let mut connected = true;
 
     while connected {
@@ -168,6 +173,27 @@ impl Session {
             Request::Volume(volume) => commands.push(Command::SetVolume {
                 volume: percent(volume),
             }),
+            Request::Next => commands.push(Command::SkipNext),
+            Request::Previous => commands.push(Command::SkipPrev),
+            Request::Shuffle(enabled) => commands.push(Command::SetShuffle { enabled }),
+            // Spotify ha due interruttori: va spento prima quello che non serve.
+            Request::Repeat(repeat) => commands.extend(match repeat {
+                Repeat::Off => [
+                    Command::SetRepeatTrack { enabled: false },
+                    Command::SetRepeatContext { enabled: false },
+                ],
+                Repeat::Context => [
+                    Command::SetRepeatTrack { enabled: false },
+                    Command::SetRepeatContext { enabled: true },
+                ],
+                Repeat::Track => [
+                    Command::SetRepeatContext { enabled: false },
+                    Command::SetRepeatTrack { enabled: true },
+                ],
+            }),
+            Request::Queue(track) => commands.push(Command::AddToQueue {
+                uri: track.as_str().to_owned(),
+            }),
         }
     }
 
@@ -219,6 +245,11 @@ fn percent(volume: u16) -> u8 {
     ((u32::from(volume) * 100 + max / 2) / max) as u8
 }
 
+/// Da 0-100 a 0-65535: il contrario di [`percent`].
+pub fn from_percent(volume: f64) -> u16 {
+    (volume.clamp(0.0, 100.0) / 100.0 * f64::from(u16::MAX)).round() as u16
+}
+
 fn unix_ms() -> f64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -263,6 +294,9 @@ mod tests {
     #[test]
     fn volume_covers_the_whole_range() {
         assert_eq!([0, u16::MAX / 2, u16::MAX].map(percent), [0, 50, 100]);
+        for volume in [0, 40, 100] {
+            assert_eq!(percent(from_percent(f64::from(volume))), volume);
+        }
     }
 
     /// Un finto Soloist: abbinamento, poi ripresa di un brano caricato a 60 secondi.
@@ -279,7 +313,7 @@ mod tests {
                 ws.send(Message::text(auth.to_string())).await.unwrap();
             }
             let mut received = vec![];
-            while received.len() < 4 {
+            while received.len() < 5 {
                 let message = ws.next().await.unwrap().unwrap();
                 let command: Value = serde_json::from_str(message.to_text().unwrap()).unwrap();
                 if command["command"] == "play" {
@@ -317,6 +351,7 @@ mod tests {
             server.await.unwrap(),
             [
                 json!({"type": "command", "command": "get_state"}),
+                json!({"type": "command", "command": "get_queue"}),
                 json!({"type": "command", "command": "activate"}),
                 json!({"type": "command", "command": "play", "uri": URI}),
                 json!({"type": "command", "command": "seek", "position_ms": 60000}),

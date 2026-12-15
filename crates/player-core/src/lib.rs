@@ -7,7 +7,9 @@ mod event;
 mod listen;
 mod track;
 
-pub use event::{EndReason, EventReceiver, EventSender, PlayerEvent, event_channel};
+pub use event::{
+    EndReason, EventReceiver, EventSender, PlayerEvent, QueueItem, Repeat, event_channel,
+};
 pub use listen::ListenTracker;
 pub use track::{InvalidTrackUri, TrackUri};
 
@@ -33,6 +35,12 @@ pub trait Player: Send + Sync {
     fn stop(&self) -> Result<(), PlayerError>;
     /// Da 0 (muto) a `u16::MAX` (massimo): ogni valore del tipo è valido.
     fn set_volume(&self, volume: u16) -> Result<(), PlayerError>;
+    fn next(&self) -> Result<(), PlayerError>;
+    /// Torna al brano precedente o all'inizio di quello corrente.
+    fn previous(&self) -> Result<(), PlayerError>;
+    fn set_shuffle(&self, enabled: bool) -> Result<(), PlayerError>;
+    fn set_repeat(&self, repeat: Repeat) -> Result<(), PlayerError>;
+    fn add_to_queue(&self, track: &TrackUri) -> Result<(), PlayerError>;
 }
 
 #[derive(Debug, thiserror::Error)]
