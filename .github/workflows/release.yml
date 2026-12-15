@@ -1,0 +1,27 @@
+# Con un tag come v0.1.0 compila l'exe e prepara una release in bozza:
+# diventa pubblica solo quando la pubblichi a mano da GitHub.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --workspace
+      - run: cargo build --release -p app
+      # Le licenze viaggiano con l'exe.
+      - run: Compress-Archive -Path target/release/oxide.exe, LICENSE-MIT, LICENSE-APACHE, README.md -DestinationPath oxide-${{ github.ref_name }}-windows-x64.zip
+        shell: pwsh
+      - uses: softprops/action-gh-release@v3
+        with:
+          draft: true
+          files: oxide-${{ github.ref_name }}-windows-x64.zip
