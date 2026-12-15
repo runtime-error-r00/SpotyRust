@@ -9,8 +9,9 @@ Progetto personale, non affiliato a Spotify. L'audio lo suona
 [Soloist](https://developer.spotify.com/documentation/soloist), il player headless
 ufficiale di Spotify: ogni utente lo scarica da Spotify e crea la propria API key.
 
-Stato: **Fase 4**, playlist, brani salvati, album e ricerca. La riproduzione è
-ancora di un brano alla volta: coda, precedente e successivo arrivano nella Fase 5.
+Stato: **Fase 5**, playlist, brani salvati, album, ricerca e player completo:
+precedente e successivo, casuale, ripeti, volume, avanzamento, coda e salvataggio
+dei brani.
 
 ## Requisiti
 
@@ -80,12 +81,19 @@ registrare la propria app:
 2. Copia il **Client ID** nell'app, premi **Collega** e completa l'accesso nel
    browser. Il Client Secret non serve.
 
-L'app chiede solo di leggere playlist e libreria. Il Client ID si può dare anche con
+L'app chiede di leggere playlist e libreria, di avviare la riproduzione da un brano
+preciso, di salvare brani e di creare playlist private. Il Client ID si può dare anche con
 la variabile d'ambiente `OXIDE_CLIENT_ID`. Le playlist create da Spotify non sono
 disponibili: la Web API non le fornisce.
 
-Scorciatoie: `Ctrl K` cerca, `Spazio` riproduce o mette in pausa, frecce e `Invio`
-scelgono e suonano un brano. Nella ricerca si può incollare anche il link di un brano.
+Scorciatoie: `Ctrl K` cerca, `Spazio` riproduce o mette in pausa, `Ctrl Destra` e
+`Ctrl Sinistra` passano al brano successivo o precedente, frecce e `Invio` scelgono e
+suonano un brano, `A` lo aggiunge alla coda, `Q` mostra la coda. Nella ricerca si può
+incollare anche il link di un brano.
+
+La coda è quella di Spotify, quindi si vede e si comanda anche dal telefono.
+Spotify non permette di togliere o riordinare i brani in coda. **Salva** nel pannello
+della coda crea una playlist privata con il brano in corso e i prossimi 10.
 
 ## Dati salvati
 

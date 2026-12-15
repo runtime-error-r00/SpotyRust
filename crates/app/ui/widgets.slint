@@ -107,6 +107,21 @@ export component Action inherits Pressable {
     }
 }
 
+export component IconButton inherits Pressable {
+    in property <string> icon;
+    in property <bool> active;
+    in property <bool> filled;
+    width: 32px;
+    height: 32px;
+    background: root.hovered ? Theme.raised : transparent;
+    Icon {
+        commands: root.icon;
+        filled: root.filled;
+        color: !root.enabled ? Theme.disabled : root.active ? Theme.accent : Theme.text;
+    }
+    @children
+}
+
 // Voce della barra laterale.
 export component NavItem inherits Pressable {
     in property <bool> selected;

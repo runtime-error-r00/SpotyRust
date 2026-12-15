@@ -1,14 +1,16 @@
 import { ListView } from "std-widgets.slint";
 import { Theme, Icons } from "theme.slint";
-import { Action, Cover, Field, Heading, Icon, Label, Muted, NavItem, Pressable } from "widgets.slint";
-import { CollectionItem, CollectionList, TrackItem, TrackResults, TrackTable } from "lists.slint";
+import { Slider } from "std-widgets.slint";
+import { Action, Cover, Field, Heading, Icon, IconButton, Label, Muted, NavItem, Pressable } from "widgets.slint";
+import { CollectionItem, CollectionList, QueueList, QueueRow, TrackItem, TrackResults, TrackTable } from "lists.slint";
 import { ConnectingScreen, LibrarySetup, SoloistSetup } from "setup.slint";
 
-export { TrackItem, CollectionItem }
+export { TrackItem, CollectionItem, QueueRow }
 
 export enum Screen { connecting, setup, player }
 export enum LibraryState { loading, unlinked, waiting, ready }
 export enum View { tracks, albums, search }
+export enum RepeatMode { off, context, track }
 
 component Banner inherits Rectangle {
     in property <string> text;
@@ -105,13 +107,26 @@ component PlayerBar inherits Rectangle {
     in property <string> title;
     in property <string> artist;
     in property <image> cover;
+    in property <bool> saved;
     in property <string> position;
     in property <string> duration;
     in property <float> progress;
     in property <bool> loaded;
     in property <bool> loading;
     in property <bool> playing;
+    in property <bool> shuffle;
+    in property <RepeatMode> repeat;
+    in-out property <float> volume;
+    in property <bool> queue-open;
     callback toggle-play();
+    callback previous();
+    callback next();
+    callback toggle-shuffle();
+    callback cycle-repeat();
+    callback toggle-saved();
+    callback seek(float);
+    callback set-volume(float);
+    callback toggle-queue();
 
     height: 80px;
     background: Theme.panel;
@@ -124,6 +139,14 @@ component PlayerBar inherits Rectangle {
             width: parent.width * root.progress;
             background: Theme.accent;
         }
+    }
+    // Più alta della linea, così è facile da colpire.
+    TouchArea {
+        y: 0;
+        height: 12px;
+        enabled: root.loaded;
+        mouse-cursor: pointer;
+        clicked => { root.seek(self.mouse-x / self.width); }
     }
     HorizontalLayout {
         padding-left: 20px;
@@ -144,29 +167,128 @@ component PlayerBar inherits Rectangle {
                 Label { text: root.loading ? "Caricamento..." : root.title; font-weight: 600; }
                 Label { text: root.artist; color: Theme.muted; font-size: 13px; }
             }
-        }
-        Label { text: root.position; width: 44px; color: Theme.muted; font-size: 12px; horizontal-alignment: right; }
-        VerticalLayout {
-            alignment: center;
-            Pressable {
-                width: 44px;
-                height: 44px;
-                border-radius: 8px;
-                label: root.playing ? "Pausa" : "Riproduci";
-                enabled: root.loaded;
-                background: root.loaded ? Theme.accent : Theme.raised;
-                clicked => { root.toggle-play(); }
-                Icon {
-                    width: 20px;
-                    height: 20px;
-                    commands: root.playing ? Icons.pause : Icons.play;
-                    filled: true;
-                    color: root.loaded ? Theme.on-accent : Theme.muted;
+            if root.track != "": VerticalLayout {
+                alignment: center;
+                IconButton {
+                    icon: root.saved ? Icons.saved : Icons.add;
+                    active: root.saved;
+                    label: root.saved ? "Togli dai brani salvati" : "Salva nei brani";
+                    clicked => { root.toggle-saved(); }
                 }
             }
         }
-        Label { text: root.duration; width: 44px; color: Theme.muted; font-size: 12px; }
-        Rectangle { horizontal-stretch: 1; preferred-width: 0px; }
+        HorizontalLayout {
+            horizontal-stretch: 0;
+            spacing: 8px;
+            Label { text: root.position; width: 44px; color: Theme.muted; font-size: 12px; horizontal-alignment: right; }
+            VerticalLayout {
+                alignment: center;
+                IconButton {
+                    icon: Icons.shuffle;
+                    active: root.shuffle;
+                    label: root.shuffle ? "Casuale attivo" : "Casuale";
+                    clicked => { root.toggle-shuffle(); }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                IconButton { icon: Icons.previous; filled: true; label: "Precedente"; enabled: root.loaded; clicked => { root.previous(); } }
+            }
+            VerticalLayout {
+                alignment: center;
+                Pressable {
+                    width: 44px;
+                    height: 44px;
+                    border-radius: 8px;
+                    label: root.playing ? "Pausa" : "Riproduci";
+                    enabled: root.loaded;
+                    background: root.loaded ? Theme.accent : Theme.raised;
+                    clicked => { root.toggle-play(); }
+                    Icon {
+                        width: 20px;
+                        height: 20px;
+                        commands: root.playing ? Icons.pause : Icons.play;
+                        filled: true;
+                        color: root.loaded ? Theme.on-accent : Theme.muted;
+                    }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                IconButton { icon: Icons.next; filled: true; label: "Successivo"; enabled: root.loaded; clicked => { root.next(); } }
+            }
+            VerticalLayout {
+                alignment: center;
+                IconButton {
+                    icon: Icons.repeat;
+                    active: root.repeat != RepeatMode.off;
+                    label: root.repeat == RepeatMode.off ? "Ripeti" : root.repeat == RepeatMode.context ? "Ripeti tutto" : "Ripeti il brano";
+                    clicked => { root.cycle-repeat(); }
+                    if root.repeat == RepeatMode.track: Text {
+                        x: parent.width - 11px;
+                        y: 2px;
+                        text: "1";
+                        color: Theme.accent;
+                        font-size: 10px;
+                        font-weight: 700;
+                    }
+                }
+            }
+            Label { text: root.duration; width: 44px; color: Theme.muted; font-size: 12px; }
+        }
+        HorizontalLayout {
+            horizontal-stretch: 1;
+            preferred-width: 0px;
+            alignment: end;
+            spacing: 8px;
+            VerticalLayout {
+                alignment: center;
+                Icon { commands: Icons.volume; color: Theme.muted; }
+            }
+            Slider {
+                width: 110px;
+                minimum: 0;
+                maximum: 1;
+                step: 0.05;
+                value <=> root.volume;
+                accessible-label: "Volume";
+                changed(value) => { root.set-volume(value); }
+            }
+            VerticalLayout {
+                alignment: center;
+                IconButton {
+                    icon: Icons.queue;
+                    active: root.queue-open;
+                    label: "Coda";
+                    clicked => { root.toggle-queue(); }
+                }
+            }
+        }
+    }
+}
+
+component QueuePanel inherits Rectangle {
+    in property <[QueueRow]> rows;
+    in property <string> context;
+    callback save(string);
+
+    width: 300px;
+    background: Theme.panel;
+    VerticalLayout {
+        padding: 16px;
+        spacing: 12px;
+        Heading { text: "Prossimi brani"; }
+        HorizontalLayout {
+            spacing: 8px;
+            name := Field { horizontal-stretch: 1; placeholder: "Nome della playlist"; accepted(text) => { root.save(text); } }
+            Action { label: "Salva"; enabled: root.rows.length > 0; clicked => { root.save(name.text); } }
+        }
+        if root.rows.length == 0: Muted { text: "Niente in coda. Premi A su un brano per aggiungerlo."; }
+        QueueList {
+            vertical-stretch: 1;
+            rows: root.rows;
+            context: root.context;
+        }
     }
 }
 
@@ -205,6 +327,14 @@ export component MainWindow inherits Window {
     in property <bool> loaded;
     in property <bool> loading;
     in property <bool> playing;
+    in property <bool> track-saved;
+    in property <bool> shuffle;
+    in property <RepeatMode> repeat;
+    in-out property <float> volume: 0.4;
+    in-out property <bool> queue-open;
+    in property <[QueueRow]> queue;
+    // Titolo del gruppo dei brani che seguono, es. "Poi da Preferite".
+    in property <string> queue-context;
 
     callback open-download-page();
     callback open-soloist-dir();
@@ -223,6 +353,16 @@ export component MainWindow inherits Window {
     callback search-accepted(string);
     callback play(TrackItem);
     callback toggle-play();
+    callback previous();
+    callback next();
+    callback toggle-shuffle();
+    callback cycle-repeat();
+    callback toggle-saved();
+    callback seek(float);
+    callback set-volume(float);
+    callback add-to-queue(TrackItem);
+    callback save-queue(string);
+    callback play-collection(bool);
 
     title: "Oxide";
     preferred-width: 1280px;
@@ -264,11 +404,23 @@ export component MainWindow inherits Window {
                 root.open-search();
                 return accept;
             }
+            if (event.modifiers.control && event.text == Key.RightArrow && root.loaded) {
+                root.next();
+                return accept;
+            }
+            if (event.modifiers.control && event.text == Key.LeftArrow && root.loaded) {
+                root.previous();
+                return accept;
+            }
             reject
         }
         key-pressed(event) => {
             if (event.text == Key.Space && root.loaded) {
                 root.toggle-play();
+                return accept;
+            }
+            if ((event.text == "q" || event.text == "Q") && !event.modifiers.control) {
+                root.queue-open = !root.queue-open;
                 return accept;
             }
             reject
@@ -339,6 +491,7 @@ export component MainWindow inherits Window {
                                 tracks: root.found-tracks;
                                 current: root.track;
                                 play(track) => { root.play(track); }
+                                queue(track) => { root.add-to-queue(track); }
                             }
                             if root.found-albums.length > 0: Heading { text: "Album"; }
                             if root.found-albums.length > 0: CollectionList {
@@ -377,7 +530,26 @@ export component MainWindow inherits Window {
                                             label: "Riproduci";
                                             primary: true;
                                             enabled: root.tracks.length > 0;
-                                            clicked => { root.play(root.tracks[0]); }
+                                            clicked => { root.play-collection(false); }
+                                        }
+                                        VerticalLayout {
+                                            alignment: center;
+                                            IconButton {
+                                                icon: Icons.shuffle;
+                                                label: "Riproduci in ordine casuale";
+                                                enabled: root.tracks.length > 0;
+                                                clicked => { root.play-collection(true); }
+                                            }
+                                        }
+                                        VerticalLayout {
+                                            alignment: center;
+                                            // Agisce sulla riga scelta, come il tasto A.
+                                            IconButton {
+                                                icon: Icons.queue;
+                                                label: "Aggiungi alla coda il brano scelto";
+                                                enabled: table.selected >= 0 && table.selected < root.tracks.length;
+                                                clicked => { root.add-to-queue(root.tracks[table.selected]); }
+                                            }
                                         }
                                         Action { label: "Apri in Spotify"; clicked => { root.open-in-spotify(); } }
                                         Rectangle { horizontal-stretch: 1; }
@@ -401,15 +573,21 @@ export component MainWindow inherits Window {
                                 vertical-stretch: 1;
                                 padding-left: 14px;
                                 padding-right: 6px;
-                                TrackTable {
+                                table := TrackTable {
                                     tracks: root.tracks;
                                     current: root.track;
                                     progress: root.progress;
                                     play(track) => { root.play(track); }
+                                    queue(track) => { root.add-to-queue(track); }
                                 }
                             }
                         }
                     }
+                }
+                if root.queue-open && root.library == LibraryState.ready: QueuePanel {
+                    rows: root.queue;
+                    context: root.queue-context;
+                    save(name) => { root.save-queue(name); }
                 }
             }
 
@@ -418,13 +596,26 @@ export component MainWindow inherits Window {
                 title: root.track-title;
                 artist: root.track-artist;
                 cover: root.track-cover;
+                saved: root.track-saved;
                 position: root.position;
                 duration: root.duration;
                 progress: root.progress;
                 loaded: root.loaded;
                 loading: root.loading;
                 playing: root.playing;
+                shuffle: root.shuffle;
+                repeat: root.repeat;
+                volume <=> root.volume;
+                queue-open: root.queue-open;
                 toggle-play => { root.toggle-play(); }
+                previous => { root.previous(); }
+                next => { root.next(); }
+                toggle-shuffle => { root.toggle-shuffle(); }
+                cycle-repeat => { root.cycle-repeat(); }
+                toggle-saved => { root.toggle-saved(); }
+                seek(fraction) => { root.seek(fraction); }
+                set-volume(value) => { root.set-volume(value); }
+                toggle-queue => { root.queue-open = !root.queue-open; }
             }
         }
     }

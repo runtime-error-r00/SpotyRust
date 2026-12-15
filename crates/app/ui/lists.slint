@@ -12,6 +12,15 @@ export struct TrackItem {
     cover: image,
 }
 
+export struct QueueRow {
+    uri: string,
+    title: string,
+    artist: string,
+    cover-url: string,
+    cover: image,
+    queued: bool,
+}
+
 export struct CollectionItem {
     title: string,
     subtitle: string,
@@ -26,6 +35,7 @@ component PickList inherits FocusScope {
     in-out property <int> selected: -1;
     in-out property <length> scroll;
     callback activated(int);
+    callback queued(int);
 
     // L'elenco mostra altro: la riga scelta non vale più.
     changed count => {
@@ -61,6 +71,11 @@ component PickList inherits FocusScope {
         }
         if (event.text == Key.Return && root.selected >= 0 && root.selected < root.count) {
             root.activated(root.selected);
+            return accept;
+        }
+        if ((event.text == "a" || event.text == "A") && !event.modifiers.control
+            && root.selected >= 0 && root.selected < root.count) {
+            root.queued(root.selected);
             return accept;
         }
         reject
@@ -101,7 +116,9 @@ export component TrackTable inherits Rectangle {
     in property <[TrackItem]> tracks;
     in property <string> current;
     in property <float> progress;
+    out property <int> selected: list.selected;
     callback play(TrackItem);
+    callback queue(TrackItem);
 
     VerticalLayout {
         Rectangle {
@@ -128,6 +145,7 @@ export component TrackTable inherits Rectangle {
             count: root.tracks.length;
             row-height: 36px;
             activated(index) => { root.play(root.tracks[index]); }
+            queued(index) => { root.queue(root.tracks[index]); }
             ListView {
                 content-y <=> list.scroll;
                 for track[index] in root.tracks: Row {
@@ -170,11 +188,13 @@ export component TrackResults inherits Rectangle {
     in property <[TrackItem]> tracks;
     in property <string> current;
     callback play(TrackItem);
+    callback queue(TrackItem);
 
     list := PickList {
         count: root.tracks.length;
         row-height: 48px;
         activated(index) => { root.play(root.tracks[index]); }
+        queued(index) => { root.queue(root.tracks[index]); }
         ListView {
             content-y <=> list.scroll;
             for track[index] in root.tracks: Row {
@@ -233,6 +253,38 @@ export component CollectionList inherits Rectangle {
                     }
                     Cell { text: item.title; horizontal-stretch: 3; color: Theme.text; }
                     Cell { text: item.subtitle; horizontal-stretch: 2; }
+                }
+            }
+        }
+    }
+}
+
+// Prossimi brani: prima quelli aggiunti a mano, poi quelli della playlist.
+export component QueueList inherits Rectangle {
+    in property <[QueueRow]> rows;
+    in property <string> context;
+
+    ListView {
+        for row[index] in root.rows: VerticalLayout {
+            if index == 0 || root.rows[index - 1].queued != row.queued: Label {
+                height: 32px;
+                text: row.queued ? "In coda" : root.context;
+                color: Theme.muted;
+                font-size: 12px;
+            }
+            HorizontalLayout {
+                height: 44px;
+                spacing: 10px;
+                accessible-role: list-item;
+                accessible-label: row.title + ", " + row.artist;
+                VerticalLayout {
+                    alignment: center;
+                    Cover { size: 32px; source: row.cover; }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    Label { text: row.title; }
+                    Label { text: row.artist; color: Theme.muted; font-size: 12px; }
                 }
             }
         }

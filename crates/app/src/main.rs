@@ -13,16 +13,16 @@ mod ui {
     slint::include_modules!();
 }
 
-use std::{ffi::OsString, rc::Rc, time::Duration};
+use std::{cell::Cell, ffi::OsString, rc::Rc, time::Duration};
 
-use player_core::{EventReceiver, PlayerError, PlayerEvent, TrackUri};
+use player_core::{EventReceiver, PlayerError, PlayerEvent, Repeat};
 use slint::ComponentHandle;
 
 use config::Paths;
 use connector::{Connector, SharedPlayer};
 use covers::Covers;
 use library::Library;
-use ui::MainWindow;
+use ui::{MainWindow, RepeatMode};
 
 const DOWNLOAD_PAGE: &str =
     "https://developer.spotify.com/documentation/soloist/reference/downloads-and-updates";
@@ -57,9 +57,22 @@ fn main() -> anyhow::Result<()> {
         let covers = covers.clone();
         move || covers.trim_disk()
     });
-    let library = Library::new(&window, runtime.handle().clone(), paths.clone(), covers);
+    let library = Library::new(
+        &window,
+        runtime.handle().clone(),
+        paths.clone(),
+        covers,
+        player.clone(),
+    );
+    // Durata del brano in corso: serve a trasformare un clic sulla barra in posizione.
+    let duration = Rc::new(Cell::new(Duration::ZERO));
     slint::spawn_local(library.clone().start())?;
-    slint::spawn_local(show_events(event_rx, library.clone(), window.as_weak()))?;
+    slint::spawn_local(show_events(
+        event_rx,
+        library.clone(),
+        duration.clone(),
+        window.as_weak(),
+    ))?;
 
     let connector = Connector {
         paths: paths.clone(),
@@ -82,7 +95,7 @@ fn main() -> anyhow::Result<()> {
     window.set_redirect_uri(REDIRECT_URI.into());
     window.on_open_dashboard(opener(&window, DASHBOARD_PAGE.into()));
     connect_library(&window, &library);
-    connect_player(&window, &library, &player);
+    connect_player(&window, &library, &player, duration);
 
     window.run()?;
     // Ferma anche Soloist se stava ancora aspettando l'abbinamento. L'accesso alla
@@ -149,48 +162,89 @@ fn connect_library(window: &MainWindow, library: &Rc<Library>) {
     });
 }
 
-fn connect_player(window: &MainWindow, library: &Rc<Library>, player: &SharedPlayer) {
-    let play = {
-        let (window, player) = (window.as_weak(), player.clone());
-        move |track: &TrackUri| {
-            if let (Some(window), Some(player)) = (window.upgrade(), player.get()) {
-                window.set_loading(true);
-                show_result(&window, player.play(track));
-            }
-        }
-    };
+fn connect_player(
+    window: &MainWindow,
+    library: &Rc<Library>,
+    player: &SharedPlayer,
+    duration: Rc<Cell<Duration>>,
+) {
     window.on_play({
-        let play = play.clone();
-        move |item| {
-            if let Ok(track) = item.uri.parse() {
-                play(&track);
-            }
-        }
+        let library = library.clone();
+        move |item| library.play(&item)
     });
     // Invio nella ricerca: suona il link incollato, altrimenti il primo risultato.
     window.on_search_accepted({
         let library = library.clone();
-        move |text| {
-            let first = || library.first_result()?.uri.parse().ok();
-            if let Some(track) = text.parse().ok().or_else(first) {
-                play(&track);
+        move |text| match text.parse() {
+            Ok(track) => library.play_alone(&track),
+            Err(_) => {
+                if let Some(item) = library.first_result() {
+                    library.play(&item);
+                }
             }
         }
     });
+    window.on_play_collection({
+        let library = library.clone();
+        move |shuffle| library.play_collection(shuffle)
+    });
+    window.on_add_to_queue({
+        let library = library.clone();
+        move |item| library.add_to_queue(&item)
+    });
+    window.on_toggle_saved({
+        let library = library.clone();
+        move || library.toggle_saved()
+    });
+    window.on_save_queue({
+        let library = library.clone();
+        move |name| library.save_queue(&name)
+    });
 
-    window.on_toggle_play({
+    // Ogni comando sotto cambia lo stato solo quando arriva l'evento: si vede quello reale.
+    let command = |action: fn(&MainWindow, &dyn player_core::Player) -> Result<(), PlayerError>| {
         let (window, player) = (window.as_weak(), player.clone());
         move || {
-            let (Some(window), Some(player)) = (window.upgrade(), player.get()) else {
-                return;
-            };
-            // Il pulsante cambia quando arriva l'evento, non qui: mostra lo stato reale.
-            let result = if window.get_playing() {
-                player.pause()
-            } else {
-                player.resume()
-            };
-            show_result(&window, result);
+            if let (Some(window), Some(player)) = (window.upgrade(), player.get()) {
+                show_result(&window, action(&window, player.as_ref()));
+            }
+        }
+    };
+    window.on_toggle_play(command(|window, player| {
+        if window.get_playing() {
+            player.pause()
+        } else {
+            player.resume()
+        }
+    }));
+    window.on_next(command(|_, player| player.next()));
+    window.on_previous(command(|_, player| player.previous()));
+    window.on_toggle_shuffle(command(|window, player| {
+        player.set_shuffle(!window.get_shuffle())
+    }));
+    window.on_cycle_repeat(command(|window, player| {
+        player.set_repeat(match window.get_repeat() {
+            RepeatMode::Off => Repeat::Context,
+            RepeatMode::Context => Repeat::Track,
+            RepeatMode::Track => Repeat::Off,
+        })
+    }));
+    window.on_seek({
+        let (window, player) = (window.as_weak(), player.clone());
+        move |fraction| {
+            if let (Some(window), Some(player)) = (window.upgrade(), player.get()) {
+                let position = duration.get().mul_f32(fraction.clamp(0.0, 1.0));
+                show_result(&window, player.seek(position));
+            }
+        }
+    });
+    window.on_set_volume({
+        let (window, player) = (window.as_weak(), player.clone());
+        move |volume| {
+            if let (Some(window), Some(player)) = (window.upgrade(), player.get()) {
+                let volume = (volume.clamp(0.0, 1.0) * f32::from(u16::MAX)).round() as u16;
+                show_result(&window, player.set_volume(volume));
+            }
         }
     });
 }
@@ -209,6 +263,7 @@ fn show_result(window: &MainWindow, result: Result<(), PlayerError>) {
 async fn show_events(
     mut events: EventReceiver,
     library: Rc<Library>,
+    current: Rc<Cell<Duration>>,
     window: slint::Weak<MainWindow>,
 ) {
     let mut duration = Duration::ZERO;
@@ -221,6 +276,7 @@ async fn show_events(
                 track, duration: d, ..
             } => {
                 duration = d;
+                current.set(d);
                 window.set_track(track.as_str().into());
                 window.set_duration(clock(duration).into());
                 set_position(&window, Duration::ZERO, duration);
@@ -236,6 +292,20 @@ async fn show_events(
                 set_playback(&window, false);
             }
             PlayerEvent::Position { position } => set_position(&window, position, duration),
+            PlayerEvent::Settings {
+                volume,
+                shuffle,
+                repeat,
+            } => {
+                window.set_volume(f32::from(volume) / f32::from(u16::MAX));
+                window.set_shuffle(shuffle);
+                window.set_repeat(match repeat {
+                    Repeat::Off => RepeatMode::Off,
+                    Repeat::Context => RepeatMode::Context,
+                    Repeat::Track => RepeatMode::Track,
+                });
+            }
+            PlayerEvent::Queue { upcoming, context } => library.show_queue(upcoming, context),
             PlayerEvent::TrackEnded { .. } => {
                 window.set_loaded(false);
                 window.set_playing(false);

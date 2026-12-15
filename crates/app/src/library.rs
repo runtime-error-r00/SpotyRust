@@ -9,16 +9,18 @@ use std::{
     time::Duration,
 };
 
-use player_core::TrackUri;
+use player_core::{QueueItem, TrackUri};
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel, Weak};
 use spotify_api::{Client, Collection, Error, Track};
 use tokio::runtime::Handle;
 
 use crate::{
+    backend::DEVICE_NAME,
     clock,
     config::{Config, Paths},
+    connector::SharedPlayer,
     covers::{Covers, Pixels},
-    ui::{CollectionItem, LibraryState, MainWindow, TrackItem, View},
+    ui::{CollectionItem, LibraryState, MainWindow, QueueRow, TrackItem, View},
 };
 
 /// Attesa dopo l'ultimo tasto, per non inviare una richiesta a lettera.
@@ -30,6 +32,14 @@ const RESULT_COVER: f32 = 32.0;
 const ALBUM_COVER: f32 = 40.0;
 const PLAYER_COVER: f32 = 52.0;
 const HEADER_COVER: f32 = 104.0;
+const QUEUE_COVER: f32 = 32.0;
+
+/// I brani salvati non hanno un URI da riprodurre come contesto: si passano i brani,
+/// a partire da quello scelto.
+// shortcut: dopo questi brani la riproduzione non prosegue nei salvati; da rivedere se
+// Spotify documenta un contesto per i brani salvati.
+const SAVED_PLAY_LIMIT: usize = 100;
+const DEFAULT_PLAYLIST_NAME: &str = "Coda di Oxide";
 
 const NO_PLAYLIST: i32 = -1;
 const SAVED_TRACKS: i32 = -2;
@@ -39,7 +49,9 @@ pub struct Library {
     runtime: Handle,
     paths: Paths,
     covers: Covers,
+    player: SharedPlayer,
     client: RefCell<Option<Arc<Client>>>,
+    queue: Rc<VecModel<QueueRow>>,
     playlists: Shelf,
     albums: Shelf,
     found_albums: Shelf,
@@ -75,13 +87,21 @@ impl Shelf {
 }
 
 impl Library {
-    pub fn new(window: &MainWindow, runtime: Handle, paths: Paths, covers: Covers) -> Rc<Self> {
+    pub fn new(
+        window: &MainWindow,
+        runtime: Handle,
+        paths: Paths,
+        covers: Covers,
+        player: SharedPlayer,
+    ) -> Rc<Self> {
         let library = Rc::new(Self {
             window: window.as_weak(),
             runtime,
             paths,
             covers,
+            player,
             client: RefCell::default(),
+            queue: Rc::default(),
             playlists: Shelf::new(NAV_COVER),
             albums: Shelf::new(ALBUM_COVER),
             found_albums: Shelf::new(ALBUM_COVER),
@@ -97,6 +117,7 @@ impl Library {
         window.set_found_albums(library.found_albums.model());
         window.set_found_tracks(library.found_tracks.clone().into());
         window.set_tracks(library.shown.clone().into());
+        window.set_queue(library.queue.clone().into());
         library
     }
 
@@ -332,6 +353,183 @@ impl Library {
         self.found_tracks.row_data(0).filter(|_| !searching)
     }
 
+    /// Un brano della raccolta aperta suona nella raccolta, così dopo continua con i
+    /// successivi; uno della ricerca suona da solo.
+    pub fn play(self: &Rc<Self>, item: &TrackItem) {
+        let index = self.tracks.borrow().iter().position(|t| t.uri == item.uri);
+        let opened = self.opened.borrow().clone();
+        match (index, opened, self.client()) {
+            (Some(index), Some(collection), Some(client)) => {
+                self.play_in(client, &collection, Some(index));
+            }
+            _ => {
+                if let Ok(track) = item.uri.parse() {
+                    self.play_alone(&track);
+                }
+            }
+        }
+    }
+
+    pub fn play_alone(&self, track: &TrackUri) {
+        if let Some(player) = self.player.get() {
+            self.with_window(|window| window.set_loading(true));
+            self.show_result(player.play(track));
+        }
+    }
+
+    /// Riproduci o Casuale nell'intestazione della raccolta.
+    pub fn play_collection(self: &Rc<Self>, shuffle: bool) {
+        let (Some(player), Some(client)) = (self.player.get(), self.client()) else {
+            return;
+        };
+        let Some(collection) = self.opened.borrow().clone() else {
+            return;
+        };
+        self.show_result(player.set_shuffle(shuffle));
+        // Con il casuale decide Spotify da quale brano partire.
+        self.play_in(client, &collection, (!shuffle).then_some(0));
+    }
+
+    fn play_in(
+        self: &Rc<Self>,
+        client: Arc<Client>,
+        collection: &Collection,
+        start: Option<usize>,
+    ) {
+        let context = collection.context_uri();
+        let tracks = self.tracks.borrow();
+        let (uris, offset) = match &context {
+            Some(_) => (
+                vec![],
+                start.and_then(|i| tracks.get(i)).map(|t| t.uri.to_string()),
+            ),
+            None => {
+                let from = start.unwrap_or(0);
+                let uris = tracks.iter().skip(from).take(SAVED_PLAY_LIMIT);
+                (uris.map(|t| t.uri.to_string()).collect(), None)
+            }
+        };
+        drop(tracks);
+        self.with_window(|window| window.set_loading(true));
+        let library = self.clone();
+        self.spawn(async move {
+            let request = async move {
+                client
+                    .play(DEVICE_NAME, context.as_deref(), &uris, offset.as_deref())
+                    .await
+            };
+            if library.run(request).await.is_none() {
+                library.with_window(|window| window.set_loading(false));
+            }
+        });
+    }
+
+    pub fn add_to_queue(&self, item: &TrackItem) {
+        if let (Some(player), Ok(track)) = (self.player.get(), item.uri.parse()) {
+            self.show_result(player.add_to_queue(&track));
+        }
+    }
+
+    /// Il tasto "+": salva il brano in corso o lo toglie dai salvati.
+    pub fn toggle_saved(self: &Rc<Self>) {
+        let (Some(client), Some(window)) = (self.client(), self.window.upgrade()) else {
+            return;
+        };
+        let (uri, saved) = (window.get_track().to_string(), !window.get_track_saved());
+        let library = self.clone();
+        self.spawn(async move {
+            let request = {
+                let uri = uri.clone();
+                async move { client.set_saved(&uri, saved).await }
+            };
+            if library.run(request).await.is_some() {
+                library.with_window(|window| {
+                    if window.get_track() == uri.as_str() {
+                        window.set_track_saved(saved);
+                    }
+                });
+            }
+        });
+    }
+
+    /// Crea una playlist privata con il brano in corso e quelli in coda.
+    pub fn save_queue(self: &Rc<Self>, name: &str) {
+        let Some(client) = self.client() else { return };
+        let name = match name.trim() {
+            "" => DEFAULT_PLAYLIST_NAME.to_owned(),
+            name => name.to_owned(),
+        };
+        let current = self.window.upgrade().map(|w| w.get_track().to_string());
+        // shortcut: Soloist comunica al massimo 10 brani in coda, quindi si salvano solo
+        // quelli; per averne di più servirebbe `get_queue` con un limite più alto.
+        let uris: Vec<String> = current
+            .into_iter()
+            .filter(|uri| !uri.is_empty())
+            .chain(self.queue.iter().map(|row| row.uri.to_string()))
+            .collect();
+        let library = self.clone();
+        self.spawn(async move {
+            let saved = {
+                let client = client.clone();
+                async move { client.create_playlist(&name, &uris).await }
+            };
+            if library.run(saved).await.is_some()
+                && let Some(playlists) = library.run(async move { client.playlists().await }).await
+            {
+                library.fill(Field::Playlists, playlists);
+            }
+        });
+    }
+
+    /// Prossimi brani, come li comunica Soloist.
+    pub fn show_queue(self: &Rc<Self>, upcoming: Vec<QueueItem>, context: Option<String>) {
+        let rows: Vec<_> = upcoming
+            .iter()
+            .map(|item| QueueRow {
+                uri: item.track.as_str().into(),
+                title: item.title.as_str().into(),
+                artist: item.artist.as_str().into(),
+                cover_url: item.cover.as_deref().unwrap_or_default().into(),
+                cover: Image::default(),
+                queued: item.queued,
+            })
+            .collect();
+        let title = context.and_then(|uri| self.context_title(&uri));
+        let heading = title.map_or_else(|| "Poi".to_owned(), |title| format!("Poi da {title}"));
+        self.with_window(|window| window.set_queue_context(heading.into()));
+        self.queue.set_vec(rows);
+        for (row, item) in self.queue.iter().enumerate() {
+            let library = self.clone();
+            self.spawn(async move {
+                let image = library.cover(item.cover_url.into(), QUEUE_COVER).await;
+                if let (Some(image), Some(mut shown)) = (image, library.queue.row_data(row))
+                    && shown.uri == item.uri
+                {
+                    shown.cover = image;
+                    library.queue.set_row_data(row, shown);
+                }
+            });
+        }
+    }
+
+    /// Nome della playlist o dell'album, se è tra quelli già caricati.
+    fn context_title(&self, uri: &str) -> Option<String> {
+        let opened = self.opened.borrow().clone();
+        [&self.playlists, &self.albums, &self.found_albums]
+            .iter()
+            .flat_map(|shelf| shelf.collections.borrow().clone())
+            .chain(opened)
+            .find(|collection| collection.context_uri().as_deref() == Some(uri))
+            .map(|collection| collection.title)
+    }
+
+    fn show_result(&self, result: Result<(), player_core::PlayerError>) {
+        if let Err(e) = result {
+            self.with_window(|window| window.set_loading(false));
+            self.show_error(&e.to_string());
+        }
+    }
+
     /// Mostra titolo, artista e copertina del brano in corso.
     pub fn show_playing(self: &Rc<Self>, track: &TrackUri) {
         let known = self
@@ -344,9 +542,26 @@ impl Library {
             window.set_track_title(Default::default());
             window.set_track_artist(Default::default());
             window.set_track_cover(Image::default());
+            window.set_track_saved(false);
         });
         let (library, id) = (self.clone(), track.id().to_owned());
         let uri = track.as_str().to_owned();
+        if let Some(client) = self.client() {
+            let (library, uri) = (self.clone(), uri.clone());
+            self.spawn(async move {
+                let check = {
+                    let uri = uri.clone();
+                    async move { client.is_saved(&uri).await }
+                };
+                if let Some(saved) = library.run(check).await {
+                    library.with_window(|window| {
+                        if window.get_track() == uri.as_str() {
+                            window.set_track_saved(saved);
+                        }
+                    });
+                }
+            });
+        }
         self.spawn(async move {
             let item = match (known, library.client()) {
                 (Some(item), _) => item,
