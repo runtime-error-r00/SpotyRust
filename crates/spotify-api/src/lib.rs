@@ -22,6 +22,8 @@ use tokio::sync::Mutex;
 pub use model::{Collection, CollectionKind, Found, Track, TrackPage};
 
 const SAVED_PAGE: u32 = 50;
+/// Massimo accettato da Spotify per gli album di un artista.
+const ARTIST_ALBUMS_PAGE: u32 = 10;
 const PLAYLIST_PAGE: u32 = 100;
 /// Massimo di brani per richiesta quando si aggiungono a una playlist.
 const ADD_LIMIT: usize = 100;
@@ -132,11 +134,40 @@ impl Client {
 
     /// Playlist proprie e seguite.
     pub async fn playlists(&self) -> Result<Vec<Collection>, Error> {
-        self.all("me/playlists", model::playlist).await
+        self.all("me/playlists", SAVED_PAGE, &[], model::playlist)
+            .await
     }
 
     pub async fn saved_albums(&self) -> Result<Vec<Collection>, Error> {
-        self.all("me/albums", model::saved_album).await
+        self.all("me/albums", SAVED_PAGE, &[], model::saved_album)
+            .await
+    }
+
+    pub async fn followed_artists(&self) -> Result<Vec<Collection>, Error> {
+        let mut all = vec![];
+        let mut after: Option<String> = None;
+        loop {
+            let limit = SAVED_PAGE.to_string();
+            let mut query = Query::from([("type", "artist"), ("limit", &*limit)]);
+            if let Some(after) = &after {
+                query.insert("after", after.as_str());
+            }
+            let page: model::Followed = self.get("me/following", &query).await?;
+            let page = page.artists;
+            all.extend(page.items.into_iter().flatten().filter_map(model::artist));
+            after = page.cursors.and_then(|cursors| cursors.after);
+            if page.next.is_none() || after.is_none() {
+                return Ok(all);
+            }
+        }
+    }
+
+    /// Album e singoli, senza le raccolte in cui l'artista compare soltanto.
+    pub async fn artist_albums(&self, id: &str) -> Result<Vec<Collection>, Error> {
+        let path = format!("artists/{id}/albums");
+        let groups = [("include_groups", "album,single")];
+        self.all(&path, ARTIST_ALBUMS_PAGE, &groups, model::album)
+            .await
     }
 
     /// Una pagina di brani a partire da `offset`.
@@ -145,6 +176,12 @@ impl Client {
             CollectionKind::Saved => ("me/tracks".to_owned(), SAVED_PAGE),
             CollectionKind::Album(id) => (format!("albums/{id}/tracks"), SAVED_PAGE),
             CollectionKind::Playlist(id) => (format!("playlists/{id}/items"), PLAYLIST_PAGE),
+            CollectionKind::Artist(_) => {
+                return Ok(TrackPage {
+                    tracks: vec![],
+                    next_offset: None,
+                });
+            }
         };
         let (limit_text, offset_text) = (limit.to_string(), offset.to_string());
         let mut query = Query::from([("limit", &*limit_text), ("offset", &*offset_text)]);
@@ -176,19 +213,22 @@ impl Client {
     async fn all<T: DeserializeOwned>(
         &self,
         path: &str,
+        limit: u32,
+        extra: &[(&str, &str)],
         convert: fn(T) -> Option<Collection>,
     ) -> Result<Vec<Collection>, Error> {
         let mut all = vec![];
         let mut offset = 0;
         loop {
-            let (limit_text, offset_text) = (SAVED_PAGE.to_string(), offset.to_string());
-            let query = Query::from([("limit", &*limit_text), ("offset", &*offset_text)]);
+            let (limit_text, offset_text) = (limit.to_string(), offset.to_string());
+            let mut query = Query::from([("limit", &*limit_text), ("offset", &*offset_text)]);
+            query.extend(extra.iter().copied());
             let page: model::Page<T> = self.get(path, &query).await?;
             all.extend(page.items.into_iter().flatten().filter_map(convert));
             if page.next.is_none() {
                 return Ok(all);
             }
-            offset += SAVED_PAGE;
+            offset += limit;
         }
     }
 
@@ -280,6 +320,7 @@ fn new_spotify(client_id: &str, token_file: PathBuf) -> AuthCodePkceSpotify {
             "playlist-read-private",
             "playlist-read-collaborative",
             "user-library-read",
+            "user-follow-read",
             // Riproduzione da un brano preciso e tasto "+".
             "user-read-playback-state",
             "user-modify-playback-state",

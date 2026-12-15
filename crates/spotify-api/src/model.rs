@@ -23,7 +23,7 @@ pub struct Track {
 pub struct Collection {
     pub kind: CollectionKind,
     pub title: String,
-    /// Artista dell'album o autore della playlist.
+    /// Artista dell'album o autore della playlist; vuoto per un artista.
     pub subtitle: String,
     pub cover: Option<String>,
 }
@@ -33,6 +33,8 @@ pub enum CollectionKind {
     Saved,
     Album(String),
     Playlist(String),
+    /// Si apre come elenco di album, non di brani.
+    Artist(String),
 }
 
 impl Collection {
@@ -51,6 +53,7 @@ impl Collection {
             CollectionKind::Saved => None,
             CollectionKind::Album(id) => Some(format!("spotify:album:{id}")),
             CollectionKind::Playlist(id) => Some(format!("spotify:playlist:{id}")),
+            CollectionKind::Artist(id) => Some(format!("spotify:artist:{id}")),
         }
     }
 
@@ -60,6 +63,7 @@ impl Collection {
             CollectionKind::Saved => "https://open.spotify.com/collection/tracks".to_owned(),
             CollectionKind::Album(id) => format!("https://open.spotify.com/album/{id}"),
             CollectionKind::Playlist(id) => format!("https://open.spotify.com/playlist/{id}"),
+            CollectionKind::Artist(id) => format!("https://open.spotify.com/artist/{id}"),
         }
     }
 }
@@ -82,6 +86,31 @@ pub struct Found {
 pub struct Page<T> {
     pub items: Vec<Option<T>>,
     pub next: Option<String>,
+}
+
+/// Gli artisti seguiti si scorrono con un cursore invece che con `offset`.
+#[derive(Deserialize)]
+pub struct Followed {
+    pub artists: CursorPage<RawArtist>,
+}
+
+#[derive(Deserialize)]
+pub struct CursorPage<T> {
+    pub items: Vec<Option<T>>,
+    pub next: Option<String>,
+    pub cursors: Option<Cursors>,
+}
+
+#[derive(Deserialize)]
+pub struct Cursors {
+    pub after: Option<String>,
+}
+
+#[derive(Deserialize)]
+pub struct RawArtist {
+    id: String,
+    name: String,
+    images: Option<Vec<Image>>,
 }
 
 #[derive(Deserialize)]
@@ -223,11 +252,20 @@ pub fn playlist(raw: RawPlaylist) -> Option<Collection> {
     })
 }
 
+pub fn artist(raw: RawArtist) -> Option<Collection> {
+    Some(Collection {
+        kind: CollectionKind::Artist(raw.id),
+        title: raw.name,
+        subtitle: String::new(),
+        cover: cover(raw.images),
+    })
+}
+
 pub fn saved_album(raw: SavedAlbum) -> Option<Collection> {
     album(raw.album)
 }
 
-fn album(raw: RawAlbum) -> Option<Collection> {
+pub fn album(raw: RawAlbum) -> Option<Collection> {
     Some(Collection {
         kind: CollectionKind::Album(raw.id?),
         title: raw.name,
@@ -371,5 +409,33 @@ mod tests {
         assert_eq!(found.tracks.len(), 1);
         assert_eq!(found.albums[0].cover.as_deref(), Some("unica"));
         assert_eq!(found.albums[0].url(), "https://open.spotify.com/album/a");
+    }
+
+    #[test]
+    fn reads_followed_artists_and_their_cursor() {
+        let followed: Followed = serde_json::from_value(json!({"artists": {
+            "items": [{"id": "a1", "name": "Artista", "images": [{"url": "foto", "width": 640}]}, null],
+            "next": "https://api.spotify.com/v1/me/following?type=artist&after=a1",
+            "cursors": {"after": "a1"}}}))
+        .unwrap();
+        let after = followed
+            .artists
+            .cursors
+            .as_ref()
+            .and_then(|c| c.after.clone());
+        assert_eq!(after.as_deref(), Some("a1"));
+        let artists: Vec<_> = followed
+            .artists
+            .items
+            .into_iter()
+            .flatten()
+            .filter_map(artist)
+            .collect();
+        assert_eq!(artists.len(), 1);
+        assert_eq!(
+            artists[0].context_uri().as_deref(),
+            Some("spotify:artist:a1")
+        );
+        assert_eq!(artists[0].url(), "https://open.spotify.com/artist/a1");
     }
 }
