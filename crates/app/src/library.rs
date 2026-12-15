@@ -30,7 +30,9 @@ const SEARCH_DELAY: Duration = Duration::from_millis(300);
 const OFFLINE_RETRY: Duration = Duration::from_secs(15);
 
 /// Misure in pixel logici, le stesse dei file .slint.
-const NAV_COVER: f32 = 24.0;
+// Le playlist compaiono a 24 px nella colonna e a 40 px nella loro pagina.
+const NAV_COVER: f32 = 40.0;
+const GRID_COVER: f32 = 140.0;
 const RESULT_COVER: f32 = 32.0;
 const ALBUM_COVER: f32 = 40.0;
 const PLAYER_COVER: f32 = 52.0;
@@ -61,6 +63,10 @@ pub struct Library {
     artists: Shelf,
     /// Album dell'artista aperto.
     artist_albums: Shelf,
+    /// Copertine grandi della pagina a griglia aperta, e da quale elenco vengono.
+    /// Vuoto quando la griglia non si vede, così la RAM torna libera.
+    grid: Shelf,
+    grid_source: Cell<Option<Field>>,
     found_tracks: Rc<VecModel<TrackItem>>,
     /// Tutti i brani della raccolta aperta; `shown` contiene quelli che passano il filtro.
     tracks: RefCell<Vec<TrackItem>>,
@@ -114,6 +120,8 @@ impl Library {
             found_albums: Shelf::new(ALBUM_COVER),
             artists: Shelf::new(ALBUM_COVER),
             artist_albums: Shelf::new(ALBUM_COVER),
+            grid: Shelf::new(GRID_COVER),
+            grid_source: Cell::default(),
             found_tracks: Rc::default(),
             tracks: RefCell::default(),
             shown: Rc::default(),
@@ -127,6 +135,7 @@ impl Library {
         window.set_found_albums(library.found_albums.model());
         window.set_artists(library.artists.model());
         window.set_artist_albums(library.artist_albums.model());
+        window.set_grid_items(library.grid.model());
         window.set_found_tracks(library.found_tracks.clone().into());
         window.set_tracks(library.shown.clone().into());
         window.set_queue(library.queue.clone().into());
@@ -259,6 +268,27 @@ impl Library {
                 }
             }
         });
+    }
+
+    /// Riempie la griglia se la pagina aperta ne mostra una, altrimenti la svuota.
+    pub fn update_grid(self: &Rc<Self>) {
+        let Some(window) = self.window.upgrade() else {
+            return;
+        };
+        let source = match window.get_view() {
+            _ if !window.get_grid() => None,
+            View::Playlists => Some(Field::Playlists),
+            View::Albums => Some(Field::Albums),
+            View::Artists => Some(Field::Artists),
+            _ => None,
+        };
+        if source != self.grid_source.get() {
+            self.grid_source.set(source);
+            let collections = source
+                .map(|field| self.shelf(field).collections.borrow().clone())
+                .unwrap_or_default();
+            self.fill(Field::Grid, collections);
+        }
     }
 
     pub fn show_artists(self: &Rc<Self>) {
@@ -721,6 +751,7 @@ impl Library {
             Field::FoundAlbums => &self.found_albums,
             Field::Artists => &self.artists,
             Field::ArtistAlbums => &self.artist_albums,
+            Field::Grid => &self.grid,
         }
     }
 
@@ -749,6 +780,9 @@ impl Library {
                     shelf.items.set_row_data(row, item);
                 }
             });
+        }
+        if self.grid_source.get() == Some(field) {
+            self.fill(Field::Grid, collections.clone());
         }
         shelf.collections.replace(collections);
     }
@@ -861,6 +895,7 @@ enum Field {
     FoundAlbums,
     Artists,
     ArtistAlbums,
+    Grid,
 }
 
 fn next(counter: &Cell<u32>) -> u32 {

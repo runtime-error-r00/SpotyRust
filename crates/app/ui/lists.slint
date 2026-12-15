@@ -1,7 +1,7 @@
-import { ListView } from "std-widgets.slint";
+import { ListView, ScrollView } from "std-widgets.slint";
 import { Keys } from "shortcuts.slint";
 import { Theme } from "theme.slint";
-import { Cover, Label } from "widgets.slint";
+import { Cover, Label, Muted } from "widgets.slint";
 
 export struct TrackItem {
     uri: string,
@@ -288,6 +288,42 @@ export component QueueList inherits Rectangle {
                     Label { text: row.title; }
                     Label { text: row.artist; color: Theme.muted; font-size: 12px; }
                 }
+            }
+        }
+    }
+}
+
+// Copertine grandi in colonne che si adattano alla larghezza. Un clic apre.
+export component CollectionGrid inherits Rectangle {
+    in property <[CollectionItem]> items;
+    callback open(int);
+
+    property <length> cell-width: 168px;
+    property <length> cell-height: 212px;
+    property <int> columns: max(1, floor((root.width - 16px) / root.cell-width));
+
+    ScrollView {
+        content-width: root.width;
+        content-height: ceil(root.items.length / root.columns) * root.cell-height;
+        for item[index] in root.items: Rectangle {
+            x: mod(index, root.columns) * root.cell-width;
+            y: floor(index / root.columns) * root.cell-height;
+            width: root.cell-width;
+            height: root.cell-height;
+            border-radius: 8px;
+            background: touch.has-hover ? Theme.raised : transparent;
+            animate background { duration: Theme.quick; }
+            accessible-role: button;
+            accessible-label: item.title + ", " + item.subtitle;
+            accessible-action-default => { root.open(index); }
+            touch := TouchArea { clicked => { root.open(index); } }
+            VerticalLayout {
+                padding: 14px;
+                spacing: 6px;
+                alignment: start;
+                Cover { size: 140px; source: item.cover; }
+                Label { text: item.title; overflow: elide; wrap: no-wrap; font-weight: 600; }
+                Muted { text: item.subtitle; overflow: elide; wrap: no-wrap; font-size: 12px; }
             }
         }
     }

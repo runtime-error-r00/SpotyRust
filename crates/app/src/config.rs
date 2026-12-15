@@ -16,6 +16,8 @@ pub struct Config {
     /// Identifica l'app registrata dall'utente per la Web API. Non è un segreto.
     pub client_id: String,
     pub shortcuts: Shortcuts,
+    /// Playlist, album e artisti come elenco invece che a griglia.
+    pub list_view: bool,
 }
 
 /// Tasti scritti come "Ctrl+K", "Shift+Alt+Right" o "Space".

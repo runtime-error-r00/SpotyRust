@@ -65,6 +65,7 @@ fn main() -> anyhow::Result<()> {
         .global::<ui::Keys>()
         .set_map(shortcuts::resolve(&config.shortcuts));
     window.set_config_file(paths.config_file().display().to_string().into());
+    window.set_grid(!config.list_view);
     // Scrive i tasti predefiniti nel file, così l'utente trova cosa cambiare.
     let written = std::fs::read_to_string(paths.config_file())
         .is_ok_and(|text| text.contains("\"shortcuts\""));
@@ -109,7 +110,7 @@ fn main() -> anyhow::Result<()> {
     window.set_soloist_dir(paths.soloist_dir.display().to_string().into());
     window.on_open_download_page(opener(&window, DOWNLOAD_PAGE.into()));
     window.on_open_key_page(opener(&window, API_KEY_PAGE.into()));
-    window.on_open_soloist_dir(opener(&window, paths.soloist_dir.into()));
+    window.on_open_soloist_dir(opener(&window, paths.soloist_dir.clone().into()));
     window.on_use_soloist({
         let handle = runtime.handle().clone();
         move |key| {
@@ -119,6 +120,25 @@ fn main() -> anyhow::Result<()> {
     window.set_redirect_uri(REDIRECT_URI.into());
     window.on_open_dashboard(opener(&window, DASHBOARD_PAGE.into()));
     connect_library(&window, &library);
+    window.on_toggle_grid({
+        let (window, library, paths) = (window.as_weak(), library.clone(), paths.clone());
+        move || {
+            let Some(window) = window.upgrade() else {
+                return;
+            };
+            let grid = !window.get_grid();
+            window.set_grid(grid);
+            library.update_grid();
+            // Un file illeggibile resta com'è: la scelta vale solo fino alla chiusura.
+            let saved = config::Config::load(&paths).and_then(|mut config| {
+                config.list_view = !grid;
+                config.save(&paths)
+            });
+            if let Err(e) = saved {
+                log::warn!("{e:#}");
+            }
+        }
+    });
     connect_player(&window, &library, &player, duration);
     connect_mini_player(&window);
     attach_media(window.as_weak(), library.clone(), 0);
@@ -202,6 +222,10 @@ fn connect_library(window: &MainWindow, library: &Rc<Library>) {
     window.on_show_album({
         let library = library.clone();
         move |index| library.show_album(index)
+    });
+    window.on_view_changed({
+        let library = library.clone();
+        move || library.update_grid()
     });
     window.on_show_artists({
         let library = library.clone();

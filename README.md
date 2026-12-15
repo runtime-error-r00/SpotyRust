@@ -100,6 +100,10 @@ nuovo **Collega**. Il Client ID si può dare anche con
 la variabile d'ambiente `OXIDE_CLIENT_ID`. Le playlist create da Spotify non sono
 disponibili: la Web API non le fornisce.
 
+**Playlist**, **Album** e **Artisti** si vedono a griglia di copertine o come
+elenco: il pulsante in alto a destra le alterna e Oxide ricorda la scelta. Le
+copertine grandi si caricano solo mentre la pagina è aperta.
+
 **Artisti** mostra gli artisti che segui; ognuno apre i suoi album e singoli.
 **Riproduci** sulla pagina di un artista lascia scegliere i brani a Spotify: la Web
 API non fornisce più i suoi brani più ascoltati.

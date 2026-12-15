@@ -2,7 +2,7 @@ import { ListView } from "std-widgets.slint";
 import { Theme, Icons } from "theme.slint";
 import { Slider } from "std-widgets.slint";
 import { Action, Cover, Field, Heading, Icon, IconButton, Label, Muted, NavItem, Pressable, SpotifyLogo } from "widgets.slint";
-import { CollectionItem, CollectionList, QueueList, QueueRow, TrackItem, TrackResults, TrackTable } from "lists.slint";
+import { CollectionGrid, CollectionItem, CollectionList, QueueList, QueueRow, TrackItem, TrackResults, TrackTable } from "lists.slint";
 import { ConnectingScreen, LibrarySetup, SoloistSetup } from "setup.slint";
 import { Keys, Shortcut, Shortcuts, ShortcutHelp } from "shortcuts.slint";
 
@@ -10,7 +10,7 @@ export { TrackItem, CollectionItem, QueueRow, Keys, Shortcut, Shortcuts }
 
 export enum Screen { connecting, setup, player }
 export enum LibraryState { loading, unlinked, waiting, ready }
-export enum View { tracks, albums, artists, artist, search }
+export enum View { tracks, playlists, albums, artists, artist, search }
 export enum RepeatMode { off, context, track }
 
 component Banner inherits Rectangle {
@@ -37,6 +37,7 @@ component Sidebar inherits Rectangle {
     callback show-saved();
     callback show-albums();
     callback show-artists();
+    callback show-playlists();
     callback show-playlist(int);
     callback show-shortcuts();
 
@@ -83,11 +84,12 @@ component Sidebar inherits Rectangle {
             selected: root.view == View.artists || root.view == View.artist;
             clicked => { root.show-artists(); }
         }
-        HorizontalLayout {
-            padding-left: 10px;
-            padding-top: 14px;
-            padding-bottom: 6px;
-            Heading { text: "Playlist"; font-size: 14px; }
+        // Apre la pagina con tutte le playlist.
+        NavItem {
+            label: "Playlist";
+            enabled: root.ready;
+            selected: root.view == View.playlists;
+            clicked => { root.show-playlists(); }
         }
         ListView {
             vertical-stretch: 1;
@@ -416,6 +418,12 @@ export component MainWindow inherits Window {
     in property <[CollectionItem]> albums;
     in property <[CollectionItem]> found-albums;
     in property <[CollectionItem]> artists;
+    // Copertine grandi della pagina aperta, vuoto in modalità elenco.
+    in property <[CollectionItem]> grid-items;
+    in-out property <bool> grid: true;
+    callback toggle-grid();
+    // Rust riempie o svuota `grid-items` a ogni cambio di pagina.
+    callback view-changed();
     // Album dell'artista aperto.
     in property <[CollectionItem]> artist-albums;
     in property <[TrackItem]> tracks;
@@ -501,6 +509,17 @@ export component MainWindow inherits Window {
     changed view => {
         if (root.view != View.search) {
             keys.focus();
+        }
+        root.view-changed();
+    }
+
+    function open-in-grid(index: int) {
+        if (root.view == View.playlists) {
+            root.show-playlist(index);
+        } else if (root.view == View.albums) {
+            root.show-album(index);
+        } else if (root.view == View.artists) {
+            root.show-artist(index);
         }
     }
 
@@ -602,6 +621,7 @@ export component MainWindow inherits Window {
                     show-saved => { root.show-saved(); }
                     show-albums => { root.show-albums(); }
                     show-artists => { root.show-artists(); }
+                    show-playlists => { root.view = View.playlists; }
                     show-playlist(index) => { root.show-playlist(index); }
                     show-shortcuts => { root.shortcuts-open = true; }
                 }
@@ -672,28 +692,39 @@ export component MainWindow inherits Window {
                             }
                         }
 
-                        if root.library == LibraryState.ready && root.view == View.albums: VerticalLayout {
+                        if root.library == LibraryState.ready && (root.view == View.playlists || root.view == View.albums || root.view == View.artists): VerticalLayout {
                             padding: 24px;
                             spacing: 16px;
-                            Label { text: "Album"; font-size: 28px; font-weight: 650; }
-                            CollectionList {
+                            HorizontalLayout {
+                                Label {
+                                    text: root.view == View.playlists ? "Playlist" : root.view == View.albums ? "Album" : "Artisti";
+                                    font-size: 28px;
+                                    font-weight: 650;
+                                    horizontal-stretch: 1;
+                                }
+                                VerticalLayout {
+                                    alignment: center;
+                                    IconButton {
+                                        icon: root.grid ? Icons.list : Icons.grid;
+                                        label: root.grid ? "Mostra come elenco" : "Mostra come griglia";
+                                        clicked => { root.toggle-grid(); }
+                                    }
+                                }
+                            }
+                            if root.view == View.artists && root.artists.length == 0: Muted { text: "Gli artisti che segui su Spotify compaiono qui."; }
+                            if root.grid: CollectionGrid {
                                 vertical-stretch: 1;
-                                items: root.albums;
-                                open(index) => { root.show-album(index); }
+                                items: root.grid-items;
+                                open(index) => { root.open-in-grid(index); }
+                            }
+                            if !root.grid: CollectionList {
+                                vertical-stretch: 1;
+                                items: root.view == View.playlists ? root.playlists : root.view == View.albums ? root.albums : root.artists;
+                                open(index) => { root.open-in-grid(index); }
                             }
                         }
 
-                        if root.library == LibraryState.ready && root.view == View.artists: VerticalLayout {
-                            padding: 24px;
-                            spacing: 16px;
-                            Label { text: "Artisti"; font-size: 28px; font-weight: 650; }
-                            if root.artists.length == 0: Muted { text: "Gli artisti che segui su Spotify compaiono qui."; }
-                            CollectionList {
-                                vertical-stretch: 1;
-                                items: root.artists;
-                                open(index) => { root.show-artist(index); }
-                            }
-                        }
+
 
                         if root.library == LibraryState.ready && root.view == View.artist: VerticalLayout {
                             HorizontalLayout {
