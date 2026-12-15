@@ -14,7 +14,6 @@ path = "src/main.rs"
 
 [dependencies]
 anyhow = "1.0.105"
-backend-librespot.workspace = true
 backend-soloist.workspace = true
 directories = "6.0.0"
 # Log dei crate sottostanti su stderr, attivi solo con RUST_LOG.
@@ -22,7 +21,7 @@ env_logger = { version = "0.11", default-features = false }
 # Solo JPEG, il formato delle copertine. Già usato da Slint.
 image = { version = "0.25.10", default-features = false, features = ["jpeg"] }
 log = "0.4"
-# Apre browser e cartelle; già usato da librespot.
+# Apre browser e cartelle.
 open = "5.4.5"
 player-core.workspace = true
 # Stessa versione usata da rspotify, per non compilarne due.

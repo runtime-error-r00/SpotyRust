@@ -29,7 +29,6 @@ export component SoloistSetup inherits Centered {
     callback open-dir();
     callback open-key-page();
     callback use-soloist(string);
-    callback use-librespot();
 
     Heading { text: "1. Scarica Soloist"; }
     Muted { text: "È il player ufficiale di Spotify. Scarica la versione per il tuo sistema ed estrai l'archivio in:"; }
@@ -61,10 +60,6 @@ export component SoloistSetup inherits Centered {
         primary: true;
         enabled: root.has-key || key.text != "";
         clicked => { root.use-soloist(key.text); }
-    }
-    Action {
-        label: "Usa librespot: solo login, ma non suona con molti account recenti";
-        clicked => { root.use-librespot(); }
     }
 }
 

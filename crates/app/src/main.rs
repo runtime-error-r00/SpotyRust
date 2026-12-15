@@ -74,15 +74,9 @@ fn main() -> anyhow::Result<()> {
     window.on_open_key_page(opener(&window, API_KEY_PAGE.into()));
     window.on_open_soloist_dir(opener(&window, paths.soloist_dir.into()));
     window.on_use_soloist({
-        let (handle, connector) = (runtime.handle().clone(), connector.clone());
+        let handle = runtime.handle().clone();
         move |key| {
             handle.spawn(connector.clone().use_soloist(key.into()));
-        }
-    });
-    window.on_use_librespot({
-        let handle = runtime.handle().clone();
-        move || {
-            handle.spawn(connector.clone().use_librespot());
         }
     });
     window.set_redirect_uri(REDIRECT_URI.into());
@@ -91,8 +85,8 @@ fn main() -> anyhow::Result<()> {
     connect_player(&window, &library, &player);
 
     window.run()?;
-    // Ferma anche Soloist se stava ancora aspettando l'abbinamento. Il login di
-    // librespot nel browser non si può interrompere: da qui il tempo massimo.
+    // Ferma anche Soloist se stava ancora aspettando l'abbinamento. L'accesso alla
+    // Web API nel browser non si può interrompere: da qui il tempo massimo.
     runtime.shutdown_timeout(SHUTDOWN_TIMEOUT);
     Ok(())
 }

@@ -5,17 +5,9 @@
 Client desktop nativo e leggero per Spotify, scritto in Rust. Richiede un
 account Spotify Premium. Sistemi supportati: Windows 11 e Ubuntu.
 
-Progetto personale per utenti tecnici, non affiliato a Spotify. Può suonare con
-due motori audio, scelti al primo avvio:
-
-- **[Soloist](https://developer.spotify.com/documentation/soloist)** (consigliato):
-  il player headless ufficiale di Spotify. Ogni utente lo scarica da Spotify e
-  crea la propria API key.
-- **[librespot](https://github.com/librespot-org/librespot)**: basta il login, ma è
-  un client **non ufficiale**, che può violare i termini di Spotify e comportare
-  rischi per l'account. Con molti account recenti Spotify
-  [nega le chiavi audio](https://github.com/librespot-org/librespot/issues/1649):
-  l'accesso riesce ma nessun brano suona.
+Progetto personale, non affiliato a Spotify. L'audio lo suona
+[Soloist](https://developer.spotify.com/documentation/soloist), il player headless
+ufficiale di Spotify: ogni utente lo scarica da Spotify e crea la propria API key.
 
 Stato: **Fase 4**, playlist, brani salvati, album e ricerca. La riproduzione è
 ancora di un brano alla volta: coda, precedente e successivo arrivano nella Fase 5.
@@ -62,7 +54,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 ```
 
-## Primo avvio con Soloist
+## Primo avvio
 
 1. Premi **Pagina di download**, scarica l'archivio per il tuo sistema ed estrailo
    nella cartella che si apre con **Apri cartella**.
@@ -99,7 +91,7 @@ scelgono e suonano un brano. Nella ricerca si può incollare anche il link di un
 
 | | Windows | Ubuntu |
 |---|---|---|
-| Impostazioni, accesso alla Web API e di librespot | `%LOCALAPPDATA%\oxide\config` | `~/.config/oxide` |
+| Impostazioni e accesso alla Web API | `%LOCALAPPDATA%\oxide\config` | `~/.config/oxide` |
 | Soloist, la sua sessione e la API key | `%LOCALAPPDATA%\oxide\data` | `~/.local/share/oxide` |
 | Copertine, al massimo circa 100 MB | `%LOCALAPPDATA%\oxide\cache` | `~/.cache/oxide` |
 
@@ -134,7 +126,6 @@ gli artefatti su un disco NTFS o ext4 con la variabile `CARGO_TARGET_DIR`.
 |---|---|
 | `player-core` | Trait `Player`, `PlayerEvent`, `TrackUri`. Non conosce nessun backend. |
 | `backend-soloist` | Avvia Soloist e implementa `Player` tramite il suo WebSocket locale. |
-| `backend-librespot` | Accesso a Spotify e implementazione di `Player` con librespot. |
 | `spotify-api` | Playlist, libreria e ricerca tramite la Web API. rspotify gestisce accesso e rete. |
 | `app` | Interfaccia Slint e stato dell'applicazione. Usa la riproduzione solo tramite `Player`; il backend è scelto in `backend.rs`. |
 

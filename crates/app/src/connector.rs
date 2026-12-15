@@ -8,7 +8,7 @@ use slint::Weak;
 
 use crate::{
     backend,
-    config::{Backend, Config, Paths},
+    config::{Config, Paths},
     ui::{MainWindow, Screen},
 };
 
@@ -33,7 +33,7 @@ impl Connector {
     /// All'avvio: usa la configurazione salvata, senza mai aprire il browser.
     pub async fn start(self) {
         match Config::load(&self.paths) {
-            Ok(config) => self.connect(config, false).await,
+            Ok(config) => self.connect(config).await,
             Err(e) => self.setup(format!("{e:#}")),
         }
     }
@@ -42,7 +42,6 @@ impl Connector {
     pub async fn use_soloist(self, key: String) {
         // Un file illeggibile non deve impedire di rifare la configurazione.
         let mut config = Config::load(&self.paths).unwrap_or_default();
-        config.backend = Some(Backend::Soloist);
         let key = key.trim();
         let saved = if key.is_empty() {
             config.save(&self.paths)
@@ -50,16 +49,7 @@ impl Connector {
             self.save_key(&mut config, key).await
         };
         match saved {
-            Ok(()) => self.connect(config, true).await,
-            Err(e) => self.setup(format!("{e:#}")),
-        }
-    }
-
-    pub async fn use_librespot(self) {
-        let mut config = Config::load(&self.paths).unwrap_or_default();
-        config.backend = Some(Backend::Librespot);
-        match config.save(&self.paths) {
-            Ok(()) => self.connect(config, true).await,
+            Ok(()) => self.connect(config).await,
             Err(e) => self.setup(format!("{e:#}")),
         }
     }
@@ -71,15 +61,15 @@ impl Connector {
         config.save(&self.paths)
     }
 
-    async fn connect(self, config: Config, interactive: bool) {
+    async fn connect(self, config: Config) {
         let has_key = config.soloist_key_saved;
         let _ = self
             .window
             .upgrade_in_event_loop(move |window| window.set_has_key(has_key));
-        match config.backend {
-            Some(Backend::Soloist) if has_key => self.connect_soloist().await,
-            Some(Backend::Librespot) => self.connect_librespot(interactive).await,
-            _ => self.setup(String::new()),
+        if has_key {
+            self.connect_soloist().await;
+        } else {
+            self.setup(String::new());
         }
     }
 
@@ -107,33 +97,6 @@ impl Connector {
                     });
                 self.ready(player, &warning.unwrap_or_default());
             }
-            Err(e) => self.setup(e.to_string()),
-        }
-    }
-
-    /// Prova prima l'accesso salvato; se è `interactive` e non basta, apre il browser.
-    async fn connect_librespot(self, interactive: bool) {
-        self.show(
-            Screen::Connecting,
-            "Connessione a Spotify...",
-            String::new(),
-        );
-        let result = match backend::librespot_resume(&self.paths, self.events.clone()).await {
-            Ok(None) if interactive => {
-                self.show(
-                    Screen::Connecting,
-                    "Completa l'accesso nel browser",
-                    String::new(),
-                );
-                backend::librespot_login(&self.paths, self.events.clone())
-                    .await
-                    .map(Some)
-            }
-            result => result,
-        };
-        match result {
-            Ok(Some(player)) => self.ready(player, ""),
-            Ok(None) => self.setup("Accesso scaduto".to_owned()),
             Err(e) => self.setup(e.to_string()),
         }
     }

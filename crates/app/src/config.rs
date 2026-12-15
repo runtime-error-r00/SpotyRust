@@ -11,19 +11,10 @@ use serde::{Deserialize, Serialize};
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
-    /// `None` finché l'utente non ha completato la configurazione iniziale.
-    pub backend: Option<Backend>,
-    /// La chiave vera la conserva Soloist.
+    /// Vero dopo la configurazione iniziale. La chiave vera la conserva Soloist.
     pub soloist_key_saved: bool,
     /// Identifica l'app registrata dall'utente per la Web API. Non è un segreto.
     pub client_id: String,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Backend {
-    Soloist,
-    Librespot,
 }
 
 #[derive(Clone)]
@@ -124,16 +115,14 @@ mod tests {
     #[test]
     fn config_survives_a_restart() {
         let paths = paths("config");
-        assert!(Config::load(&paths).unwrap().backend.is_none());
+        assert!(!Config::load(&paths).unwrap().soloist_key_saved);
         Config {
-            backend: Some(Backend::Soloist),
             soloist_key_saved: true,
             client_id: "id".to_owned(),
         }
         .save(&paths)
         .unwrap();
         let config = Config::load(&paths).unwrap();
-        assert!(config.backend == Some(Backend::Soloist));
         assert!(config.soloist_key_saved);
         assert_eq!(config.client_id, "id");
         fs::remove_dir_all(&paths.config_dir).unwrap();

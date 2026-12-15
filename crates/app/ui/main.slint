@@ -210,7 +210,6 @@ export component MainWindow inherits Window {
     callback open-soloist-dir();
     callback open-key-page();
     callback use-soloist(string);
-    callback use-librespot();
     callback open-dashboard();
     callback connect-library(string);
     callback show-saved();
@@ -255,7 +254,6 @@ export component MainWindow inherits Window {
         open-dir => { root.open-soloist-dir(); }
         open-key-page => { root.open-key-page(); }
         use-soloist(key) => { root.use-soloist(key); }
-        use-librespot => { root.use-librespot(); }
     }
 
     keys := FocusScope {

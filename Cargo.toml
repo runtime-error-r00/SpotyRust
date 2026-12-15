@@ -10,7 +10,6 @@ rust-version = "1.95"
 publish = false
 
 [workspace.dependencies]
-backend-librespot = { path = "crates/backend-librespot" }
 backend-soloist = { path = "crates/backend-soloist" }
 player-core = { path = "crates/player-core" }
 spotify-api = { path = "crates/spotify-api" }
@@ -22,12 +21,8 @@ tokio = { version = "1.54", default-features = false }
 [workspace.lints.clippy]
 unwrap_used = "deny"
 
-[workspace.lints.cargo]
-# vergen è solo un blocco di versione (vedi backend-librespot).
-unused_dependencies = "allow"
-
 [profile.release]
 # Binario più piccolo: ottimizza tra crate diversi e rimuove i simboli.
-lto = "thin"
+lto = "fat"
 codegen-units = 1
 strip = true

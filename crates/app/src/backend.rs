@@ -1,4 +1,4 @@
-//! Unico punto dell'app che nomina i backend audio: il resto conosce solo il
+//! Unico punto dell'app che nomina il backend audio: il resto conosce solo il
 //! trait [`Player`].
 
 use std::{
@@ -6,7 +6,6 @@ use std::{
     sync::Arc,
 };
 
-use backend_librespot::{LoginError, login_with_browser, resume_login};
 use backend_soloist::{SoloistError, SoloistPlayer};
 use player_core::{EventSender, Player};
 
@@ -34,22 +33,4 @@ pub async fn soloist(
     let player = SoloistPlayer::start(config, events, on_pairing).await?;
     let expires_in_days = player.expires_in_days();
     Ok((Arc::new(player), expires_in_days))
-}
-
-/// Riprende l'accesso salvato di librespot; `None` se bisogna passare dal browser.
-pub async fn librespot_resume(
-    paths: &Paths,
-    events: EventSender,
-) -> Result<Option<Arc<dyn Player>>, LoginError> {
-    let player = resume_login(&paths.config_dir, events).await?;
-    Ok(player.map(|player| Arc::new(player) as Arc<dyn Player>))
-}
-
-pub async fn librespot_login(
-    paths: &Paths,
-    events: EventSender,
-) -> Result<Arc<dyn Player>, LoginError> {
-    Ok(Arc::new(
-        login_with_browser(&paths.config_dir, events).await?,
-    ))
 }

@@ -16,5 +16,4 @@ serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["fs", "io-util", "macros", "net", "process", "rt", "sync", "time"] }
-# Stessa versione usata da librespot, per non compilarne due.
 tokio-tungstenite = "0.28.0"
