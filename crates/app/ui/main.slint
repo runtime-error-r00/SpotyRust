@@ -1,7 +1,7 @@
 import { ListView } from "std-widgets.slint";
 import { Theme, Icons } from "theme.slint";
 import { Slider } from "std-widgets.slint";
-import { Action, Cover, Field, Heading, Icon, IconButton, Label, Muted, NavItem, Pressable } from "widgets.slint";
+import { Action, Cover, Field, Heading, Icon, IconButton, Label, Muted, NavItem, Pressable, SpotifyLogo } from "widgets.slint";
 import { CollectionItem, CollectionList, QueueList, QueueRow, TrackItem, TrackResults, TrackTable } from "lists.slint";
 import { ConnectingScreen, LibrarySetup, SoloistSetup } from "setup.slint";
 import { Keys, Shortcut, Shortcuts, ShortcutHelp } from "shortcuts.slint";
@@ -107,10 +107,13 @@ component Sidebar inherits Rectangle {
                 Label { text: Keys.map.shortcuts.label; color: Theme.muted; font-size: 12px; vertical-alignment: center; }
             }
         }
+        // I contenuti mostrati vengono da Spotify: le sue linee guida chiedono il logo.
         HorizontalLayout {
             padding-left: 10px;
-            padding-top: 6px;
-            Muted { text: "Contenuti forniti da Spotify"; font-size: 12px; }
+            padding-top: 12px;
+            padding-bottom: 4px;
+            alignment: start;
+            SpotifyLogo { width: 90px; height: 24.6px; }
         }
     }
 }
@@ -340,6 +343,10 @@ component MiniPlayer inherits Rectangle {
             VerticalLayout {
                 alignment: center;
                 IconButton { icon: Icons.expand; label: "Torna alla finestra intera"; clicked => { root.expand(); } }
+            }
+            VerticalLayout {
+                alignment: center;
+                SpotifyLogo { icon-only: true; width: 22px; height: 21px; }
             }
         }
         Rectangle {

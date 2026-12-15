@@ -1,4 +1,4 @@
-import { Theme } from "theme.slint";
+import { Brand, Theme } from "theme.slint";
 
 // Icona disegnata su una griglia 16x16.
 export component Icon inherits Path {
@@ -205,4 +205,16 @@ export component Field inherits Rectangle {
         color: Theme.muted;
         font-size: root.text-size;
     }
+}
+
+// Bianco: le linee guida vogliono il logo verde solo su sfondo nero o bianco puro.
+// Almeno 70 px di larghezza per il logo intero, 21 px per l'icona.
+export component SpotifyLogo inherits Path {
+    in property <bool> icon-only;
+    viewbox-width: (root.icon-only ? Brand.icon-width : Brand.logo-width) / 1px;
+    viewbox-height: (root.icon-only ? Brand.icon-height : Brand.logo-height) / 1px;
+    commands: root.icon-only ? Brand.icon : Brand.logo;
+    fill: white;
+    accessible-role: image;
+    accessible-label: "Spotify";
 }

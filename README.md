@@ -164,3 +164,8 @@ la UI non aspetta mai l'audio o la rete.
 
 L'interfaccia usa [Slint](https://slint.dev) con la licenza royalty-free, che
 richiede di mostrare l'attribuzione a chi riceve l'applicazione.
+
+Logo e icona di Spotify sono marchi di Spotify AB, presi dai file ufficiali delle
+[linee guida per sviluppatori](https://developer.spotify.com/documentation/design)
+e mostrati come queste chiedono: senza modifiche, bianchi su sfondo scuro, accanto
+ai contenuti che vengono da Spotify.
