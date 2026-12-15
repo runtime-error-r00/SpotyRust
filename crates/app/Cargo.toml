@@ -53,6 +53,14 @@ features = [
 [target.'cfg(windows)'.dependencies]
 # Già usato da winit.
 raw-window-handle = "0.6"
+# Già usato da souvlaki: qui servono solo i pulsanti della barra delle applicazioni.
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_System_Com",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
 
 [build-dependencies]
 slint-build = "1.19.1"

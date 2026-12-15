@@ -123,7 +123,9 @@ bordi.
 
 I tasti multimediali della tastiera e delle cuffie comandano Oxide anche mentre è in
 secondo piano. Su Windows il brano compare nel riquadro del volume, su Linux nei
-controlli multimediali del desktop.
+controlli multimediali del desktop. Su Windows, passando il mouse sull'icona di
+Oxide nella barra delle applicazioni, sotto l'anteprima compaiono Precedente,
+Pausa e Successivo.
 
 Se la musica suona su un altro dispositivo dello stesso account, **Suona qui** la
 sposta su Oxide.

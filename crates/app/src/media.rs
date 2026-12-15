@@ -15,6 +15,13 @@ impl Media {
     /// Su Windows serve l'handle della finestra, che esiste solo dopo averla mostrata.
     pub fn attach(&self, window: &MainWindow) -> Result<(), String> {
         *self.0.borrow_mut() = Some(controls(window)?);
+        #[cfg(windows)]
+        if let Some(hwnd) = hwnd(window)?
+            && let Err(e) = crate::taskbar::attach(window, windows::Win32::Foundation::HWND(hwnd))
+        {
+            // Senza i pulsanti sotto l'anteprima l'app funziona lo stesso.
+            log::warn!("pulsanti della barra: {e}");
+        }
         Ok(())
     }
 
@@ -31,6 +38,8 @@ impl Media {
 
     /// `None` quando non c'è nessun brano.
     pub fn show_playback(&self, playing: Option<bool>) {
+        #[cfg(windows)]
+        crate::taskbar::show_playing(playing == Some(true));
         self.update(|controls| {
             controls.set_playback(match playing {
                 Some(true) => MediaPlayback::Playing { progress: None },

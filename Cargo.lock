@@ -239,6 +239,7 @@ dependencies = [
  "souvlaki",
  "spotify-api",
  "tokio",
+ "windows",
  "winresource",
 ]
 

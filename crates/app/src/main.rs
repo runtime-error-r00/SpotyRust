@@ -8,6 +8,8 @@ mod covers;
 mod library;
 mod media;
 mod shortcuts;
+#[cfg(windows)]
+mod taskbar;
 
 /// Codice generato da Slint: i nostri lint non si applicano.
 mod ui {
