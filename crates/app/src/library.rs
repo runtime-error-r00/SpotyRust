@@ -20,6 +20,7 @@ use crate::{
     config::{Config, Paths},
     connector::SharedPlayer,
     covers::{Covers, Pixels},
+    media::Media,
     ui::{CollectionItem, LibraryState, MainWindow, QueueRow, TrackItem, View},
 };
 
@@ -63,6 +64,7 @@ pub struct Library {
     /// Cambiano a ogni richiesta nuova: le risposte di quelle vecchie si scartano.
     open_request: Cell<u32>,
     search_request: Cell<u32>,
+    pub media: Media,
 }
 
 /// Un elenco di raccolte e le righe che lo mostrano, nello stesso ordine.
@@ -111,6 +113,7 @@ impl Library {
             opened: RefCell::default(),
             open_request: Cell::default(),
             search_request: Cell::default(),
+            media: Media::default(),
         });
         window.set_playlists(library.playlists.model());
         window.set_albums(library.albums.model());
@@ -577,6 +580,9 @@ impl Library {
                 window.filter(|window| window.get_track() == uri)
             };
             let Some(window) = playing() else { return };
+            library
+                .media
+                .show_track(&item.title, &item.artist, &item.cover_url);
             window.set_track_title(item.title);
             window.set_track_artist(item.artist);
             drop(window);

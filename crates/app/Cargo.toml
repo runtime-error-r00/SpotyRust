@@ -28,6 +28,8 @@ player-core.workspace = true
 reqwest = { version = "0.12.28", default-features = false, features = ["default-tls"] }
 serde.workspace = true
 serde_json.workspace = true
+# Tasti multimediali e riquadro di sistema: SMTC su Windows, MPRIS su Linux.
+souvlaki = "0.9.3"
 spotify-api.workspace = true
 tokio = { workspace = true, features = ["fs", "rt-multi-thread", "sync", "time"] }
 
@@ -43,7 +45,13 @@ features = [
     "renderer-software",
     # Serve per le icone vettoriali.
     "software-renderer-path",
+    # Il riquadro multimediale di Windows vuole l'handle della finestra.
+    "raw-window-handle-06",
 ]
+
+[target.'cfg(windows)'.dependencies]
+# Già usato da winit.
+raw-window-handle = "0.6"
 
 [build-dependencies]
 slint-build = "1.19.1"

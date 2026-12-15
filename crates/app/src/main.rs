@@ -6,6 +6,7 @@ mod config;
 mod connector;
 mod covers;
 mod library;
+mod media;
 mod shortcuts;
 
 /// Codice generato da Slint: i nostri lint non si applicano.
@@ -36,6 +37,8 @@ const REDIRECT_URI: &str = "http://127.0.0.1:8000/callback";
 /// Quanto aspettare, alla chiusura, che i task in corso si fermino.
 const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(1);
 
+const MEDIA_RETRY: Duration = Duration::from_millis(200);
+const MEDIA_TRIES: u32 = 10;
 const MINI_WIDTH: f32 = 380.0;
 const MINI_HEIGHT: f32 = 71.0;
 
@@ -118,6 +121,7 @@ fn main() -> anyhow::Result<()> {
     connect_library(&window, &library);
     connect_player(&window, &library, &player, duration);
     connect_mini_player(&window);
+    attach_media(window.as_weak(), library.clone(), 0);
 
     window.run()?;
     // Ferma anche Soloist se stava ancora aspettando l'abbinamento. L'accesso alla
@@ -127,6 +131,20 @@ fn main() -> anyhow::Result<()> {
 }
 
 /// Azione di un pulsante che apre una pagina o una cartella.
+/// La finestra del sistema nasce qualche istante dopo l'avvio del ciclo di eventi.
+fn attach_media(window: slint::Weak<MainWindow>, library: Rc<Library>, tries: u32) {
+    slint::Timer::single_shot(MEDIA_RETRY, move || {
+        let Some(strong) = window.upgrade() else {
+            return;
+        };
+        match library.media.attach(&strong) {
+            Ok(()) => {}
+            Err(e) if tries >= MEDIA_TRIES => log::warn!("tasti multimediali non disponibili: {e}"),
+            Err(_) => attach_media(window, library, tries + 1),
+        }
+    });
+}
+
 /// Rimpicciolisce la finestra e la riporta com'era, anche se era ingrandita.
 fn connect_mini_player(window: &MainWindow) {
     let weak = window.as_weak();
@@ -327,15 +345,18 @@ async fn show_events(
                 window.set_duration(clock(duration).into());
                 set_position(&window, Duration::ZERO, duration);
                 set_playback(&window, true);
+                library.media.show_playback(Some(true));
                 library.show_playing(&track);
             }
             PlayerEvent::Resumed { position } => {
                 set_position(&window, position, duration);
                 set_playback(&window, true);
+                library.media.show_playback(Some(true));
             }
             PlayerEvent::Paused { position } => {
                 set_position(&window, position, duration);
                 set_playback(&window, false);
+                library.media.show_playback(Some(false));
             }
             PlayerEvent::Position { position } => set_position(&window, position, duration),
             PlayerEvent::Settings {
@@ -354,6 +375,7 @@ async fn show_events(
             PlayerEvent::Queue { upcoming, context } => library.show_queue(upcoming, context),
             PlayerEvent::Device { here } => window.set_elsewhere(!here),
             PlayerEvent::TrackEnded { .. } => {
+                library.media.show_playback(None);
                 window.set_loaded(false);
                 window.set_playing(false);
             }
