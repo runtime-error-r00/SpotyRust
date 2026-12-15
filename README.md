@@ -57,6 +57,16 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 ```
 
+GitHub li ripete a ogni push e pull request (`.github/workflows/ci.yml`). Un tag
+come `v0.1.0` compila l'exe e prepara una release in bozza con exe e licenze
+(`.github/workflows/release.yml`): diventa scaricabile solo dopo averla pubblicata
+dalla pagina Releases.
+
+```bash
+git tag v0.1.0
+git push origin v0.1.0
+```
+
 ## Primo avvio
 
 1. Premi **Pagina di download**, scarica l'archivio per il tuo sistema ed estrailo
@@ -83,10 +93,16 @@ registrare la propria app:
 2. Copia il **Client ID** nell'app, premi **Collega** e completa l'accesso nel
    browser. Il Client Secret non serve.
 
-L'app chiede di leggere playlist e libreria, di avviare la riproduzione da un brano
-preciso, di salvare brani e di creare playlist private. Il Client ID si può dare anche con
+L'app chiede di leggere playlist, libreria e artisti seguiti, di avviare la
+riproduzione da un brano preciso, di salvare brani e di creare playlist private.
+Quando una nuova versione chiede un permesso in più, Oxide propone di premere di
+nuovo **Collega**. Il Client ID si può dare anche con
 la variabile d'ambiente `OXIDE_CLIENT_ID`. Le playlist create da Spotify non sono
 disponibili: la Web API non le fornisce.
+
+**Artisti** mostra gli artisti che segui; ognuno apre i suoi album e singoli.
+**Riproduci** sulla pagina di un artista lascia scegliere i brani a Spotify: la Web
+API non fornisce più i suoi brani più ascoltati.
 
 Scorciatoie: `Ctrl K` cerca, `Spazio` riproduce o mette in pausa, `Ctrl Destra` e
 `Ctrl Sinistra` passano al brano successivo o precedente, frecce e `Invio` scelgono e
