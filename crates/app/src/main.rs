@@ -130,7 +130,6 @@ fn main() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Azione di un pulsante che apre una pagina o una cartella.
 /// La finestra del sistema nasce qualche istante dopo l'avvio del ciclo di eventi.
 fn attach_media(window: slint::Weak<MainWindow>, library: Rc<Library>, tries: u32) {
     slint::Timer::single_shot(MEDIA_RETRY, move || {
@@ -168,6 +167,7 @@ fn connect_mini_player(window: &MainWindow) {
     });
 }
 
+/// Azione di un pulsante che apre una pagina o una cartella.
 fn opener(window: &MainWindow, target: OsString) -> impl Fn() + use<> + 'static {
     let window = window.as_weak();
     move || {

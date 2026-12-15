@@ -14,19 +14,22 @@ use std::{
     time::Duration,
 };
 
-use player_core::{EventSender, Player, PlayerError, Repeat, TrackUri};
+use player_core::{EventSender, Player, PlayerError, PlayerEvent, Repeat, TrackUri};
 use tokio::{
     io::{AsyncBufReadExt, AsyncRead, AsyncWriteExt, BufReader},
     process::{Child, Command},
     sync::{mpsc, watch},
 };
 
-use connection::Request;
+use connection::{Ended, Request};
 
 /// Nome con cui Soloist compare tra i dispositivi nell'app Spotify.
 pub const DEVICE_NAME: &str = "Oxide";
 
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(20);
+/// Attesa prima di riavviare Soloist chiuso da solo, e tentativi prima di arrendersi.
+const RESTART_DELAY: Duration = Duration::from_secs(2);
+const RESTARTS: u32 = 3;
 const EXIT_EXPIRED: i32 = 10;
 
 pub struct Config {
@@ -52,11 +55,17 @@ pub enum SoloistError {
     Connection(String),
 }
 
+/// Quando viene distrutto si ferma anche il processo di Soloist.
 pub struct SoloistPlayer {
     requests: mpsc::UnboundedSender<Request>,
-    /// Il processo termina quando questo valore viene distrutto.
-    _process: Child,
     expires_in_days: Option<u32>,
+}
+
+/// Un Soloist avviato e già collegato all'account.
+struct Running {
+    process: Child,
+    socket: connection::Socket,
+    logs: watch::Receiver<Logs>,
 }
 
 impl SoloistPlayer {
@@ -67,35 +76,13 @@ impl SoloistPlayer {
         events: EventSender,
         on_pairing: impl FnOnce(),
     ) -> Result<Self, SoloistError> {
-        tokio::fs::create_dir_all(&config.data_dir).await?;
-        tokio::fs::create_dir_all(&config.cache_dir).await?;
-        let port_file = config.data_dir.join("ws.port");
-        // Rimasto da una chiusura forzata, indicherebbe una porta sbagliata.
-        match tokio::fs::remove_file(&port_file).await {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
-            _ => {}
-        }
-
-        let mut process = spawn(&config)?;
-        let logs = read_logs(process.stdout.take(), process.stderr.take());
-
-        let port = tokio::select! {
-            port = wait_for_port(&port_file) => port,
-            status = process.wait() => return Err(exit_error(status?, &logs.borrow().last_line)),
-            () = tokio::time::sleep(STARTUP_TIMEOUT) => return Err(SoloistError::Timeout),
-        };
-        let mut socket = connection::open(port).await?;
-        tokio::select! {
-            result = connection::wait_for_login(&mut socket, on_pairing) => result?,
-            status = process.wait() => return Err(exit_error(status?, &logs.borrow().last_line)),
-        }
-
+        let running = launch(&config, on_pairing).await?;
+        let expires_in_days = running.logs.borrow().expires_in_days;
         let (requests, request_rx) = mpsc::unbounded_channel();
-        tokio::spawn(connection::run(socket, request_rx, events));
+        tokio::spawn(supervise(config, running, request_rx, events));
         Ok(Self {
             requests,
-            _process: process,
-            expires_in_days: logs.borrow().expires_in_days,
+            expires_in_days,
         })
     }
 
@@ -108,6 +95,76 @@ impl SoloistPlayer {
         self.requests
             .send(request)
             .map_err(|_| PlayerError::NotRunning)
+    }
+}
+
+async fn launch(config: &Config, on_pairing: impl FnOnce()) -> Result<Running, SoloistError> {
+    tokio::fs::create_dir_all(&config.data_dir).await?;
+    tokio::fs::create_dir_all(&config.cache_dir).await?;
+    let port_file = config.data_dir.join("ws.port");
+    // Rimasto da una chiusura forzata, indicherebbe una porta sbagliata.
+    match tokio::fs::remove_file(&port_file).await {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
+        _ => {}
+    }
+
+    let mut process = spawn(config)?;
+    let logs = read_logs(process.stdout.take(), process.stderr.take());
+
+    let port = tokio::select! {
+        port = wait_for_port(&port_file) => port,
+        status = process.wait() => return Err(exit_error(status?, &logs.borrow().last_line)),
+        () = tokio::time::sleep(STARTUP_TIMEOUT) => return Err(SoloistError::Timeout),
+    };
+    let mut socket = connection::open(port).await?;
+    tokio::select! {
+        result = connection::wait_for_login(&mut socket, on_pairing) => result?,
+        status = process.wait() => return Err(exit_error(status?, &logs.borrow().last_line)),
+    }
+
+    Ok(Running {
+        process,
+        socket,
+        logs,
+    })
+}
+
+/// Riavvia Soloist se si chiude da solo. Finisce quando l'app non lo usa più.
+async fn supervise(
+    config: Config,
+    mut running: Running,
+    mut requests: mpsc::UnboundedReceiver<Request>,
+    events: EventSender,
+) {
+    loop {
+        let Running {
+            process, socket, ..
+        } = running;
+        if connection::run(socket, &mut requests, &events).await == Ended::App {
+            return;
+        }
+        drop(process);
+        let mut failures = 0;
+        running = loop {
+            tokio::time::sleep(RESTART_DELAY).await;
+            // I comandi dati mentre era fermo non valgono più.
+            while requests.try_recv().is_ok() {}
+            // Se chiedesse l'abbinamento non c'è modo di farlo qui: scade il tempo.
+            match tokio::time::timeout(STARTUP_TIMEOUT, launch(&config, || {})).await {
+                Ok(Ok(running)) => break running,
+                Ok(Err(e)) => log::warn!("riavvio di Soloist non riuscito: {e}"),
+                Err(_) => log::warn!("riavvio di Soloist non riuscito: nessun accesso"),
+            }
+            failures += 1;
+            if failures == RESTARTS {
+                let _ = events.send(PlayerEvent::Error {
+                    track: None,
+                    message: "Soloist si è chiuso e non riparte: riavvia l'app".to_owned(),
+                });
+                return;
+            }
+        };
+        log::info!("Soloist riavviato");
     }
 }
 

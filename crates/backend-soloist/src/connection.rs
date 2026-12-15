@@ -70,12 +70,19 @@ pub async fn wait_for_login(
     Err(SoloistError::Connection("connessione chiusa".to_owned()))
 }
 
-/// Termina quando il `SoloistPlayer` viene distrutto o Soloist si chiude.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Ended {
+    /// Il `SoloistPlayer` è stato distrutto: l'app si sta chiudendo.
+    App,
+    /// Soloist si è chiuso o la connessione si è interrotta.
+    Soloist,
+}
+
 pub async fn run(
     mut socket: Socket,
-    mut requests: mpsc::UnboundedReceiver<Request>,
-    events: EventSender,
-) {
+    requests: &mut mpsc::UnboundedReceiver<Request>,
+    events: &EventSender,
+) -> Ended {
     let mut session = Session {
         state: State::new(Instant::now()),
         loaded: None,
@@ -96,27 +103,24 @@ pub async fn run(
         tokio::select! {
             request = requests.recv() => match request {
                 Some(request) => session.request(request, &mut commands, &mut out),
-                None => return,
+                None => return Ended::App,
             },
             event = next_event(&mut socket) => match event {
                 Some(event) => session.event(event, &mut commands, &mut out),
                 None => {
                     connected = false;
                     out = session.state.close(EndReason::Failed, Instant::now());
-                    out.push(PlayerEvent::Error {
-                        track: None,
-                        message: "Soloist si è chiuso: riavvia l'app".to_owned(),
-                    });
                 }
             },
             _ = ticks.tick() => session.state.tick(Instant::now(), &mut out),
         }
         for event in out {
             if events.send(event).is_err() {
-                return;
+                return Ended::App;
             }
         }
     }
+    Ended::Soloist
 }
 
 struct Session {
@@ -341,8 +345,8 @@ mod tests {
         assert!(asked_pairing);
 
         let (event_tx, mut events) = event_channel();
-        let (requests, request_rx) = mpsc::unbounded_channel();
-        tokio::spawn(run(socket, request_rx, event_tx));
+        let (requests, mut request_rx) = mpsc::unbounded_channel();
+        tokio::spawn(async move { run(socket, &mut request_rx, &event_tx).await });
         let position = Duration::from_secs(60);
         requests
             .send(Request::Load(URI.parse().unwrap(), position))
@@ -364,5 +368,34 @@ mod tests {
             events.recv().await,
             Some(PlayerEvent::TrackStarted { .. })
         ));
+    }
+
+    /// Solo la chiusura di Soloist deve portare a riavviarlo.
+    #[tokio::test]
+    async fn tells_who_ended_the_connection() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = tokio::spawn(async move {
+            for close in [true, false] {
+                let (stream, _) = listener.accept().await.unwrap();
+                let mut ws = tokio_tungstenite::accept_async(stream).await.unwrap();
+                if close {
+                    ws.close(None).await.unwrap();
+                } else {
+                    while ws.next().await.is_some() {}
+                }
+            }
+        });
+        let (events, _received) = event_channel();
+
+        let (_requests, mut request_rx) = mpsc::unbounded_channel();
+        let socket = open(port).await.unwrap();
+        assert_eq!(run(socket, &mut request_rx, &events).await, Ended::Soloist);
+
+        let (requests, mut request_rx) = mpsc::unbounded_channel::<Request>();
+        drop(requests);
+        let socket = open(port).await.unwrap();
+        assert_eq!(run(socket, &mut request_rx, &events).await, Ended::App);
+        drop(server);
     }
 }
