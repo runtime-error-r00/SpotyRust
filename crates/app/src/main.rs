@@ -66,6 +66,10 @@ fn main() -> anyhow::Result<()> {
         .set_map(shortcuts::resolve(&config.shortcuts));
     window.set_config_file(paths.config_file().display().to_string().into());
     window.set_grid(!config.list_view);
+    if let Some([title, artist]) = config::columns(config.columns) {
+        window.set_title_column(title);
+        window.set_artist_column(artist);
+    }
     // Scrive i tasti predefiniti nel file, così l'utente trova cosa cambiare.
     let written = std::fs::read_to_string(paths.config_file())
         .is_ok_and(|text| text.contains("\"shortcuts\""));
@@ -129,13 +133,15 @@ fn main() -> anyhow::Result<()> {
             let grid = !window.get_grid();
             window.set_grid(grid);
             library.update_grid();
-            // Un file illeggibile resta com'è: la scelta vale solo fino alla chiusura.
-            let saved = config::Config::load(&paths).and_then(|mut config| {
-                config.list_view = !grid;
-                config.save(&paths)
-            });
-            if let Err(e) = saved {
-                log::warn!("{e:#}");
+            save_setting(&paths, |config| config.list_view = !grid);
+        }
+    });
+    window.on_columns_changed({
+        let (window, paths) = (window.as_weak(), paths.clone());
+        move || {
+            if let Some(window) = window.upgrade() {
+                let columns = [window.get_title_column(), window.get_artist_column()];
+                save_setting(&paths, |config| config.columns = Some(columns));
             }
         }
     });
@@ -185,6 +191,17 @@ fn connect_mini_player(window: &MainWindow) {
             os.set_maximized(maximized);
         }
     });
+}
+
+/// Un file illeggibile resta com'è: la scelta vale solo fino alla chiusura.
+fn save_setting(paths: &config::Paths, change: impl FnOnce(&mut config::Config)) {
+    let saved = config::Config::load(paths).and_then(|mut config| {
+        change(&mut config);
+        config.save(paths)
+    });
+    if let Err(e) = saved {
+        log::warn!("{e:#}");
+    }
 }
 
 /// Azione di un pulsante che apre una pagina o una cartella.

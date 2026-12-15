@@ -114,13 +114,45 @@ component HeaderCell inherits Cell {
     font-size: 12px;
 }
 
+// Maniglia trascinabile sul bordo tra due intestazioni di colonna.
+component ColumnDivider inherits Rectangle {
+    callback dragged(length);
+    callback released();
+    width: 12px;
+    accessible-role: none;
+
+    Rectangle {
+        width: 1px;
+        height: 60%;
+        background: touch.has-hover || touch.pressed ? Theme.muted : Theme.line;
+    }
+    touch := TouchArea {
+        mouse-cursor: col-resize;
+        // La maniglia segue il mouse, quindi ogni movimento porta solo lo scarto residuo.
+        moved => { root.dragged(self.mouse-x - self.pressed-x); }
+        changed pressed => {
+            if !self.pressed {
+                root.released();
+            }
+        }
+    }
+}
+
 export component TrackTable inherits Rectangle {
     in property <[TrackItem]> tracks;
     in property <string> current;
     in property <float> progress;
     out property <int> selected: list.selected;
+    in-out property <float> title-column: 3 / 7;
+    in-out property <float> artist-column: 2 / 7;
+    property <float> album-column: 1 - root.title-column - root.artist-column;
+    // Spazio delle tre colonne di testo: tolti margini, N., Durata e spaziature.
+    property <length> flexible: root.width - 10px - 18px - 40px - 56px - 4 * 16px;
+    property <float> min-column: 0.1;
     callback play(TrackItem);
     callback queue(TrackItem);
+    // A fine trascinamento, per salvare le quote.
+    callback columns-changed();
 
     VerticalLayout {
         Rectangle {
@@ -130,15 +162,32 @@ export component TrackTable inherits Rectangle {
                 padding-right: 18px;
                 spacing: 16px;
                 HeaderCell { text: "N."; width: 40px; }
-                HeaderCell { text: "Titolo"; horizontal-stretch: 3; }
-                HeaderCell { text: "Artista"; horizontal-stretch: 2; }
-                HeaderCell { text: "Album"; horizontal-stretch: 2; }
+                HeaderCell { text: "Titolo"; horizontal-stretch: root.title-column; }
+                HeaderCell { text: "Artista"; horizontal-stretch: root.artist-column; }
+                HeaderCell { text: "Album"; horizontal-stretch: root.album-column; }
                 HeaderCell { text: "Durata"; width: 56px; horizontal-alignment: right; }
             }
             Rectangle {
                 y: parent.height - 1px;
                 height: 1px;
                 background: Theme.line;
+            }
+            // Il bordo tra Titolo e Artista sposta spazio solo tra loro due.
+            ColumnDivider {
+                x: 66px + root.flexible * root.title-column + 8px - self.width / 2;
+                dragged(delta) => {
+                    let d = clamp(delta / root.flexible, root.min-column - root.title-column, root.artist-column - root.min-column);
+                    root.title-column += d;
+                    root.artist-column -= d;
+                }
+                released => { root.columns-changed(); }
+            }
+            ColumnDivider {
+                x: 66px + root.flexible * (root.title-column + root.artist-column) + 16px + 8px - self.width / 2;
+                dragged(delta) => {
+                    root.artist-column += clamp(delta / root.flexible, root.min-column - root.artist-column, root.album-column - root.min-column);
+                }
+                released => { root.columns-changed(); }
             }
         }
 
@@ -172,12 +221,12 @@ export component TrackTable inherits Rectangle {
                         Cell { text: index + 1; width: 40px; color: playing ? Theme.accent : Theme.muted; }
                         Cell {
                             text: track.title;
-                            horizontal-stretch: 3;
+                            horizontal-stretch: root.title-column;
                             color: playing ? Theme.accent : Theme.text;
                             font-weight: playing ? 600 : 400;
                         }
-                        Cell { text: track.artist; horizontal-stretch: 2; }
-                        Cell { text: track.album; horizontal-stretch: 2; }
+                        Cell { text: track.artist; horizontal-stretch: root.artist-column; }
+                        Cell { text: track.album; horizontal-stretch: root.album-column; }
                         Cell { text: track.duration; width: 56px; horizontal-alignment: right; }
                     }
                 }

@@ -422,6 +422,10 @@ export component MainWindow inherits Window {
     in property <[CollectionItem]> grid-items;
     in-out property <bool> grid: true;
     callback toggle-grid();
+    // Quote di Titolo e Artista nelle colonne dei brani; Album prende il resto.
+    in-out property <float> title-column: 3 / 7;
+    in-out property <float> artist-column: 2 / 7;
+    callback columns-changed();
     // Rust riempie o svuota `grid-items` a ogni cambio di pagina.
     callback view-changed();
     // Album dell'artista aperto.
@@ -833,6 +837,9 @@ export component MainWindow inherits Window {
                                     tracks: root.tracks;
                                     current: root.track;
                                     progress: root.progress;
+                                    title-column <=> root.title-column;
+                                    artist-column <=> root.artist-column;
+                                    columns-changed => { root.columns-changed(); }
                                     play(track) => { root.play(track); }
                                     queue(track) => { root.add-to-queue(track); }
                                 }

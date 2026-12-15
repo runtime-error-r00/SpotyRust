@@ -18,7 +18,19 @@ pub struct Config {
     pub shortcuts: Shortcuts,
     /// Playlist, album e artisti come elenco invece che a griglia.
     pub list_view: bool,
+    /// Quota di Titolo e Artista nello spazio delle colonne; Album prende il resto.
+    pub columns: Option<[f32; 2]>,
 }
+
+/// Le quote come le scrive l'interfaccia, `None` se il file ne ha di assurde.
+pub fn columns(saved: Option<[f32; 2]>) -> Option<[f32; 2]> {
+    saved.filter(|&[title, artist]| {
+        title >= MIN_COLUMN && artist >= MIN_COLUMN && title + artist <= 1.0 - MIN_COLUMN
+    })
+}
+
+/// Uguale al minimo che l'interfaccia lascia trascinando.
+const MIN_COLUMN: f32 = 0.1;
 
 /// Tasti scritti come "Ctrl+K", "Shift+Alt+Right" o "Space".
 #[derive(Clone, Serialize, Deserialize, PartialEq, Debug)]
@@ -129,6 +141,14 @@ fn make_private(_dir: &Path) -> io::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn rejects_columns_that_do_not_fit() {
+        assert_eq!(columns(Some([0.4, 0.3])), Some([0.4, 0.3]));
+        assert_eq!(columns(Some([0.05, 0.3])), None);
+        assert_eq!(columns(Some([0.6, 0.35])), None);
+        assert_eq!(columns(None), None);
+    }
+
     use super::*;
 
     fn paths(name: &str) -> Paths {
