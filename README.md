@@ -9,9 +9,9 @@ Progetto personale, non affiliato a Spotify. L'audio lo suona
 [Soloist](https://developer.spotify.com/documentation/soloist), il player headless
 ufficiale di Spotify: ogni utente lo scarica da Spotify e crea la propria API key.
 
-Stato: **Fase 5**, playlist, brani salvati, album, ricerca e player completo:
-precedente e successivo, casuale, ripeti, volume, avanzamento, coda e salvataggio
-dei brani.
+Stato: **Fase 6**, playlist, brani salvati, album, ricerca, player completo con
+coda, scorciatoie modificabili, mini player sempre in primo piano e tasti
+multimediali.
 
 ## Requisiti
 
@@ -28,11 +28,11 @@ winget install --id Microsoft.VisualStudio.BuildTools -e --override "--wait --pa
 winget install --id Rustlang.Rustup -e
 ```
 
-**Ubuntu**: compilatore C, più gli header di ALSA (audio), OpenSSL (TLS) e
-fontconfig (font).
+**Ubuntu**: compilatore C, più gli header di ALSA (audio), OpenSSL (TLS),
+fontconfig (font) e D-Bus (tasti multimediali).
 
 ```bash
-sudo apt install build-essential pkg-config libasound2-dev libssl-dev libfontconfig1-dev
+sudo apt install build-essential pkg-config libasound2-dev libssl-dev libfontconfig1-dev libdbus-1-dev
 ```
 
 ## Compilare e avviare
@@ -88,8 +88,23 @@ disponibili: la Web API non le fornisce.
 
 Scorciatoie: `Ctrl K` cerca, `Spazio` riproduce o mette in pausa, `Ctrl Destra` e
 `Ctrl Sinistra` passano al brano successivo o precedente, frecce e `Invio` scelgono e
-suonano un brano, `A` lo aggiunge alla coda, `Q` mostra la coda. Nella ricerca si può
-incollare anche il link di un brano.
+suonano un brano, `A` lo aggiunge alla coda, `Q` mostra la coda, `M` passa al mini
+player, `?` le elenca tutte. Nella ricerca si può incollare anche il link di un brano.
+
+Si cambiano nel file `config.json` della cartella delle impostazioni, alla voce
+`shortcuts`, e valgono dal prossimo avvio. Si scrivono come `Ctrl+K`, `Alt+Shift+N`,
+`Space`, `Right` o `F1`. Un tasto scritto male torna a quello predefinito.
+
+Il mini player riduce la finestra a una barra sempre in primo piano. Sopra i giochi
+a schermo intero esclusivo non compare: serve la modalità finestra o finestra senza
+bordi.
+
+I tasti multimediali della tastiera e delle cuffie comandano Oxide anche mentre è in
+secondo piano. Su Windows il brano compare nel riquadro del volume, su Linux nei
+controlli multimediali del desktop.
+
+Se la musica suona su un altro dispositivo dello stesso account, **Suona qui** la
+sposta su Oxide.
 
 La coda è quella di Spotify, quindi si vede e si comanda anche dal telefono.
 Spotify non permette di togliere o riordinare i brani in coda. **Salva** nel pannello
@@ -115,7 +130,8 @@ livelli `debug` e `trace`: contengono il nome utente e possono contenere token.
 
 L'interfaccia è disegnata con la CPU: a finestra vuota occupa circa 23 MB contro i
 128 MB del renderer OpenGL. Su Windows 11 in release, con le playlist e le copertine caricate e nessun brano
-in riproduzione: Oxide 63 MB, Soloist 71 MB. Durante la riproduzione
+in riproduzione: Oxide 77 MB, di cui 40 MB privati (il resto sono librerie di
+sistema condivise, in parte per il riquadro multimediale), Soloist 71 MB. Durante la riproduzione
 (misure della Fase 2, senza libreria):
 
 | | RAM (working set) |
