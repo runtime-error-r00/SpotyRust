@@ -15,6 +15,36 @@ pub struct Config {
     pub soloist_key_saved: bool,
     /// Identifica l'app registrata dall'utente per la Web API. Non è un segreto.
     pub client_id: String,
+    pub shortcuts: Shortcuts,
+}
+
+/// Tasti scritti come "Ctrl+K", "Shift+Alt+Right" o "Space".
+#[derive(Clone, Serialize, Deserialize, PartialEq, Debug)]
+#[serde(default)]
+pub struct Shortcuts {
+    pub search: String,
+    pub play_pause: String,
+    pub next: String,
+    pub previous: String,
+    pub queue_panel: String,
+    pub add_to_queue: String,
+    pub mini_player: String,
+    pub shortcuts: String,
+}
+
+impl Default for Shortcuts {
+    fn default() -> Self {
+        Self {
+            search: "Ctrl+K".into(),
+            play_pause: "Space".into(),
+            next: "Ctrl+Right".into(),
+            previous: "Ctrl+Left".into(),
+            queue_panel: "Q".into(),
+            add_to_queue: "A".into(),
+            mini_player: "M".into(),
+            shortcuts: "?".into(),
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -59,7 +89,7 @@ impl Paths {
             .find(|exe| exe.is_file())
     }
 
-    fn config_file(&self) -> PathBuf {
+    pub fn config_file(&self) -> PathBuf {
         self.config_dir.join("config.json")
     }
 }
@@ -119,6 +149,7 @@ mod tests {
         Config {
             soloist_key_saved: true,
             client_id: "id".to_owned(),
+            ..Config::default()
         }
         .save(&paths)
         .unwrap();

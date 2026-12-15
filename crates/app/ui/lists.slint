@@ -1,4 +1,5 @@
 import { ListView } from "std-widgets.slint";
+import { Keys } from "shortcuts.slint";
 import { Theme } from "theme.slint";
 import { Cover, Label } from "widgets.slint";
 
@@ -73,7 +74,7 @@ component PickList inherits FocusScope {
             root.activated(root.selected);
             return accept;
         }
-        if ((event.text == "a" || event.text == "A") && !event.modifiers.control
+        if (Keys.hit(Keys.map.add-to-queue, event)
             && root.selected >= 0 && root.selected < root.count) {
             root.queued(root.selected);
             return accept;

@@ -6,6 +6,7 @@ mod config;
 mod connector;
 mod covers;
 mod library;
+mod shortcuts;
 
 /// Codice generato da Slint: i nostri lint non si applicano.
 mod ui {
@@ -50,6 +51,20 @@ fn main() -> anyhow::Result<()> {
         .build()?;
 
     let window = MainWindow::new()?;
+    // Un file illeggibile non va sovrascritto: lo segnala già il connettore.
+    let loaded = config::Config::load(&paths).ok();
+    let loaded_ok = loaded.is_some();
+    let config = loaded.unwrap_or_default();
+    window
+        .global::<ui::Keys>()
+        .set_map(shortcuts::resolve(&config.shortcuts));
+    window.set_config_file(paths.config_file().display().to_string().into());
+    // Scrive i tasti predefiniti nel file, così l'utente trova cosa cambiare.
+    let written = std::fs::read_to_string(paths.config_file())
+        .is_ok_and(|text| text.contains("\"shortcuts\""));
+    if loaded_ok && !written && let Err(e) = config.save(&paths) {
+        log::warn!("{e:#}");
+    }
     let player = SharedPlayer::default();
     let (event_tx, event_rx) = player_core::event_channel();
     let covers = Covers::new(paths.covers.clone())?;

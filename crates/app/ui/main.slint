@@ -4,8 +4,9 @@ import { Slider } from "std-widgets.slint";
 import { Action, Cover, Field, Heading, Icon, IconButton, Label, Muted, NavItem, Pressable } from "widgets.slint";
 import { CollectionItem, CollectionList, QueueList, QueueRow, TrackItem, TrackResults, TrackTable } from "lists.slint";
 import { ConnectingScreen, LibrarySetup, SoloistSetup } from "setup.slint";
+import { Keys, Shortcut, Shortcuts, ShortcutHelp } from "shortcuts.slint";
 
-export { TrackItem, CollectionItem, QueueRow }
+export { TrackItem, CollectionItem, QueueRow, Keys, Shortcut, Shortcuts }
 
 export enum Screen { connecting, setup, player }
 export enum LibraryState { loading, unlinked, waiting, ready }
@@ -36,6 +37,7 @@ component Sidebar inherits Rectangle {
     callback show-saved();
     callback show-albums();
     callback show-playlist(int);
+    callback show-shortcuts();
 
     width: 232px;
     background: Theme.panel;
@@ -58,7 +60,7 @@ component Sidebar inherits Rectangle {
                     Icon { commands: Icons.search; }
                 }
                 Label { text: "Cerca"; horizontal-stretch: 1; }
-                Label { text: "Ctrl K"; color: Theme.muted; font-size: 12px; }
+                Label { text: Keys.map.search.label; color: Theme.muted; font-size: 12px; }
             }
         }
         Rectangle { height: 14px; }
@@ -94,9 +96,20 @@ component Sidebar inherits Rectangle {
                 }
             }
         }
+        Pressable {
+            height: 32px;
+            label: "Scorciatoie";
+            clicked => { root.show-shortcuts(); }
+            HorizontalLayout {
+                padding-left: 10px;
+                padding-right: 10px;
+                Muted { text: "Scorciatoie"; horizontal-stretch: 1; vertical-alignment: center; }
+                Label { text: Keys.map.shortcuts.label; color: Theme.muted; font-size: 12px; vertical-alignment: center; }
+            }
+        }
         HorizontalLayout {
             padding-left: 10px;
-            padding-top: 10px;
+            padding-top: 6px;
             Muted { text: "Contenuti forniti da Spotify"; font-size: 12px; }
         }
     }
@@ -335,6 +348,8 @@ export component MainWindow inherits Window {
     in property <[QueueRow]> queue;
     // Titolo del gruppo dei brani che seguono, es. "Poi da Preferite".
     in property <string> queue-context;
+    in property <string> config-file;
+    in-out property <bool> shortcuts-open;
 
     callback open-download-page();
     callback open-soloist-dir();
@@ -386,6 +401,36 @@ export component MainWindow inherits Window {
         search-field.focus-input();
     }
 
+    // Vero se il tasto corrisponde a una scorciatoia, già eseguita.
+    function run-shortcut(event: KeyEvent) -> bool {
+        if (Keys.hit(Keys.map.search, event) && root.library == LibraryState.ready) {
+            root.shortcuts-open = false;
+            root.open-search();
+            return true;
+        }
+        if (Keys.hit(Keys.map.play-pause, event) && root.loaded) {
+            root.toggle-play();
+            return true;
+        }
+        if (Keys.hit(Keys.map.next, event) && root.loaded) {
+            root.next();
+            return true;
+        }
+        if (Keys.hit(Keys.map.previous, event) && root.loaded) {
+            root.previous();
+            return true;
+        }
+        if (Keys.hit(Keys.map.queue-panel, event)) {
+            root.queue-open = !root.queue-open;
+            return true;
+        }
+        if (Keys.hit(Keys.map.shortcuts, event)) {
+            root.shortcuts-open = !root.shortcuts-open;
+            return true;
+        }
+        false
+    }
+
     if root.screen == Screen.connecting: ConnectingScreen { message: root.message; }
     if root.screen == Screen.setup: SoloistSetup {
         has-key: root.has-key;
@@ -399,28 +444,19 @@ export component MainWindow inherits Window {
     keys := FocusScope {
         visible: root.screen == Screen.player;
         // Vista prima degli altri elementi: vale anche mentre si scrive.
+        // Solo i tasti con Ctrl o Alt: gli altri servono a chi scrive.
         capture-key-pressed(event) => {
-            if (event.modifiers.control && event.text == "k" && root.library == LibraryState.ready) {
-                root.open-search();
+            if (root.shortcuts-open && event.text == Key.Escape) {
+                root.shortcuts-open = false;
                 return accept;
             }
-            if (event.modifiers.control && event.text == Key.RightArrow && root.loaded) {
-                root.next();
-                return accept;
-            }
-            if (event.modifiers.control && event.text == Key.LeftArrow && root.loaded) {
-                root.previous();
+            if ((event.modifiers.control || event.modifiers.alt) && root.run-shortcut(event)) {
                 return accept;
             }
             reject
         }
         key-pressed(event) => {
-            if (event.text == Key.Space && root.loaded) {
-                root.toggle-play();
-                return accept;
-            }
-            if ((event.text == "q" || event.text == "Q") && !event.modifiers.control) {
-                root.queue-open = !root.queue-open;
+            if (root.run-shortcut(event)) {
                 return accept;
             }
             reject
@@ -438,6 +474,7 @@ export component MainWindow inherits Window {
                     show-saved => { root.show-saved(); }
                     show-albums => { root.show-albums(); }
                     show-playlist(index) => { root.show-playlist(index); }
+                    show-shortcuts => { root.shortcuts-open = true; }
                 }
 
                 VerticalLayout {
@@ -617,6 +654,11 @@ export component MainWindow inherits Window {
                 set-volume(value) => { root.set-volume(value); }
                 toggle-queue => { root.queue-open = !root.queue-open; }
             }
+        }
+
+        if root.shortcuts-open: ShortcutHelp {
+            config-file: root.config-file;
+            close => { root.shortcuts-open = false; }
         }
     }
 

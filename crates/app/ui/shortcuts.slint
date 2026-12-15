@@ -1,0 +1,74 @@
+import { Theme } from "theme.slint";
+import { Label, Muted } from "widgets.slint";
+
+// `key` è già in minuscolo; `label` è come la mostra l'app, es. "Ctrl K".
+export struct Shortcut { key: string, control: bool, shift: bool, alt: bool, label: string }
+
+export struct Shortcuts {
+    search: Shortcut,
+    play-pause: Shortcut,
+    next: Shortcut,
+    previous: Shortcut,
+    queue-panel: Shortcut,
+    add-to-queue: Shortcut,
+    mini-player: Shortcut,
+    shortcuts: Shortcut,
+}
+
+// Le imposta Rust dalla configurazione all'avvio.
+export global Keys {
+    in property <Shortcuts> map;
+
+    // Shift conta solo se richiesto: "?" si scrive con Shift su quasi ogni tastiera.
+    public pure function hit(s: Shortcut, event: KeyEvent) -> bool {
+        s.key != "" && event.text.to-lowercase() == s.key
+            && event.modifiers.control == s.control && event.modifiers.alt == s.alt
+            && (!s.shift || event.modifiers.shift)
+    }
+}
+
+component Line inherits HorizontalLayout {
+    in property <string> action;
+    in property <string> keys;
+    spacing: 24px;
+    Label { text: root.action; horizontal-stretch: 1; }
+    Label { text: root.keys; color: Theme.accent; font-weight: 600; }
+}
+
+export component ShortcutHelp inherits Rectangle {
+    in property <string> config-file;
+    callback close();
+
+    background: #000000a0;
+    TouchArea { clicked => { root.close(); } }
+
+    Rectangle {
+        width: 420px;
+        height: self.preferred-height;
+        background: Theme.panel;
+        border-radius: 12px;
+        // Il clic sul riquadro non deve chiuderlo.
+        TouchArea { }
+        VerticalLayout {
+            padding: 24px;
+            spacing: 10px;
+            Label { text: "Scorciatoie"; font-size: 20px; font-weight: 650; }
+            Line { action: "Cerca"; keys: Keys.map.search.label; }
+            Line { action: "Riproduci o metti in pausa"; keys: Keys.map.play-pause.label; }
+            Line { action: "Brano successivo"; keys: Keys.map.next.label; }
+            Line { action: "Brano precedente"; keys: Keys.map.previous.label; }
+            Line { action: "Aggiungi alla coda il brano scelto"; keys: Keys.map.add-to-queue.label; }
+            Line { action: "Mostra la coda"; keys: Keys.map.queue-panel.label; }
+            Line { action: "Mini player"; keys: Keys.map.mini-player.label; }
+            Line { action: "Questo elenco"; keys: Keys.map.shortcuts.label; }
+            Line { action: "Scegli e suona un brano"; keys: "Frecce, Invio"; }
+            Line { action: "Chiudi"; keys: "Esc"; }
+            Rectangle { height: 4px; }
+            Muted {
+                text: "Si cambiano in " + root.config-file + ", alla voce \"shortcuts\". Valgono al prossimo avvio.";
+                wrap: word-wrap;
+                font-size: 12px;
+            }
+        }
+    }
+}
