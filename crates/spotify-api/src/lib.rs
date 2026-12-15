@@ -16,12 +16,15 @@ use rspotify::{
     scopes,
 };
 use serde::de::DeserializeOwned;
+use serde_json::{Value, json};
 use tokio::sync::Mutex;
 
 pub use model::{Collection, CollectionKind, Found, Track, TrackPage};
 
 const SAVED_PAGE: u32 = 50;
 const PLAYLIST_PAGE: u32 = 100;
+/// Massimo di brani per richiesta quando si aggiungono a una playlist.
+const ADD_LIMIT: usize = 100;
 /// Massimo accettato da Spotify per la ricerca.
 const SEARCH_LIMIT: &str = "10";
 /// Chiede solo i campi usati: le risposte complete sono molte volte più grandi.
@@ -47,6 +50,8 @@ pub enum Error {
     Forbidden,
     #[error("contenuto non trovato")]
     NotFound,
+    #[error("Oxide non compare tra i dispositivi Spotify: riavvia l'app")]
+    NoDevice,
     #[error(transparent)]
     Io(#[from] std::io::Error),
     #[error("risposta di Spotify non valida: {0}")]
@@ -187,21 +192,86 @@ impl Client {
         }
     }
 
-    async fn get<T: DeserializeOwned>(&self, path: &str, query: &Query<'_>) -> Result<T, Error> {
-        {
-            let _guard = self.refresh.lock().await;
-            self.spotify
-                .auto_reauth()
-                .await
-                .map_err(|error| match Error::from(error) {
-                    // Così Spotify risponde quando il token di rinnovo non vale più.
-                    Error::Invalid(_) => Error::LoginExpired,
-                    error => error,
-                })?;
+    /// Avvia `uris`, oppure `context` (playlist o album) dal brano `start`, sul
+    /// dispositivo chiamato `device`.
+    pub async fn play(
+        &self,
+        device: &str,
+        context: Option<&str>,
+        uris: &[String],
+        start: Option<&str>,
+    ) -> Result<(), Error> {
+        let devices: model::Devices = self.get("me/player/devices", &Query::new()).await?;
+        let id = devices.id_of(device).ok_or(Error::NoDevice)?;
+        let mut body = match context {
+            Some(context) => json!({ "context_uri": context }),
+            None => json!({ "uris": uris }),
+        };
+        if let Some(start) = start {
+            body["offset"] = json!({ "uri": start });
         }
-        let text = self.spotify.api_get(path, query).await?;
-        serde_json::from_str(&text).map_err(|e| Error::Invalid(e.to_string()))
+        self.reauth().await?;
+        let path = format!("me/player/play?device_id={id}");
+        self.spotify.api_put(&path, &body).await?;
+        Ok(())
     }
+
+    /// Se il brano è tra quelli salvati.
+    pub async fn is_saved(&self, uri: &str) -> Result<bool, Error> {
+        let query = Query::from([("uris", uri)]);
+        let saved: Vec<bool> = self.get("me/library/contains", &query).await?;
+        Ok(saved.first().copied().unwrap_or(false))
+    }
+
+    pub async fn set_saved(&self, uri: &str, saved: bool) -> Result<(), Error> {
+        self.reauth().await?;
+        let path = format!("me/library?uris={uri}");
+        if saved {
+            self.spotify.api_put(&path, &json!({})).await?;
+        } else {
+            self.spotify.api_delete(&path, &json!({})).await?;
+        }
+        Ok(())
+    }
+
+    /// Crea una playlist privata con questi brani.
+    pub async fn create_playlist(&self, name: &str, uris: &[String]) -> Result<(), Error> {
+        self.reauth().await?;
+        let body = json!({ "name": name, "public": false });
+        let created: Value = parse(&self.spotify.api_post("me/playlists", &body).await?)?;
+        let id = created["id"]
+            .as_str()
+            .ok_or_else(|| Error::Invalid("playlist senza id".to_owned()))?;
+        for chunk in uris.chunks(ADD_LIMIT) {
+            self.reauth().await?;
+            let path = format!("playlists/{id}/items");
+            self.spotify
+                .api_post(&path, &json!({ "uris": chunk }))
+                .await?;
+        }
+        Ok(())
+    }
+
+    async fn get<T: DeserializeOwned>(&self, path: &str, query: &Query<'_>) -> Result<T, Error> {
+        self.reauth().await?;
+        parse(&self.spotify.api_get(path, query).await?)
+    }
+
+    async fn reauth(&self) -> Result<(), Error> {
+        let _guard = self.refresh.lock().await;
+        self.spotify
+            .auto_reauth()
+            .await
+            .map_err(|error| match Error::from(error) {
+                // Così Spotify risponde quando il token di rinnovo non vale più.
+                Error::Invalid(_) => Error::LoginExpired,
+                error => error,
+            })
+    }
+}
+
+fn parse<T: DeserializeOwned>(text: &str) -> Result<T, Error> {
+    serde_json::from_str(text).map_err(|e| Error::Invalid(e.to_string()))
 }
 
 fn new_spotify(client_id: &str, token_file: PathBuf) -> AuthCodePkceSpotify {
@@ -209,7 +279,12 @@ fn new_spotify(client_id: &str, token_file: PathBuf) -> AuthCodePkceSpotify {
         scopes: scopes!(
             "playlist-read-private",
             "playlist-read-collaborative",
-            "user-library-read"
+            "user-library-read",
+            // Riproduzione da un brano preciso e tasto "+".
+            "user-read-playback-state",
+            "user-modify-playback-state",
+            "user-library-modify",
+            "playlist-modify-private"
         ),
         ..Default::default()
     };

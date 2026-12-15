@@ -45,6 +45,15 @@ impl Collection {
         }
     }
 
+    /// URI da riprodurre come contesto; i brani salvati non ne hanno uno.
+    pub fn context_uri(&self) -> Option<String> {
+        match &self.kind {
+            CollectionKind::Saved => None,
+            CollectionKind::Album(id) => Some(format!("spotify:album:{id}")),
+            CollectionKind::Playlist(id) => Some(format!("spotify:playlist:{id}")),
+        }
+    }
+
     /// Pagina su Spotify, richiesta dalle sue regole di attribuzione.
     pub fn url(&self) -> String {
         match &self.kind {
@@ -73,6 +82,27 @@ pub struct Found {
 pub struct Page<T> {
     pub items: Vec<Option<T>>,
     pub next: Option<String>,
+}
+
+#[derive(Deserialize)]
+pub struct Devices {
+    devices: Vec<Device>,
+}
+
+#[derive(Deserialize)]
+struct Device {
+    id: Option<String>,
+    name: String,
+}
+
+impl Devices {
+    pub fn id_of(&self, name: &str) -> Option<&str> {
+        self.devices
+            .iter()
+            .find(|device| device.name == name)?
+            .id
+            .as_deref()
+    }
 }
 
 #[derive(Deserialize)]
@@ -296,6 +326,18 @@ mod tests {
         assert_eq!(page.next_offset, None);
         assert_eq!(page.tracks[0].album, "Raccolta");
         assert_eq!(page.tracks[0].cover.as_deref(), Some("copertina"));
+    }
+
+    #[test]
+    fn finds_our_device_by_name() {
+        let devices: Devices = serde_json::from_value(json!({"devices": [
+            {"id": "1", "name": "Telefono", "is_active": true},
+            {"id": null, "name": "Limitato"},
+            {"id": "2", "name": "Oxide"}]}))
+        .unwrap();
+        assert_eq!(devices.id_of("Oxide"), Some("2"));
+        assert_eq!(devices.id_of("Limitato"), None);
+        assert_eq!(devices.id_of("Altro"), None);
     }
 
     #[test]
