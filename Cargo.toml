@@ -8,6 +8,7 @@ edition = "2024"
 # Minimo richiesto da Slint 1.19.
 rust-version = "1.95"
 publish = false
+license = "MIT OR Apache-2.0"
 
 [workspace.dependencies]
 backend-soloist = { path = "crates/backend-soloist" }

@@ -160,10 +160,16 @@ I comandi vanno dall'app al backend con i metodi di `Player`, che accodano e
 ritornano subito. Le risposte tornano come `PlayerEvent` su un canale async: così
 la UI non aspetta mai l'audio o la rete.
 
+## Licenza
+
+Oxide è distribuito, a scelta di chi lo usa, con licenza [MIT](LICENSE-MIT) o
+[Apache 2.0](LICENSE-APACHE).
+
 ## Licenze di terze parti
 
 L'interfaccia usa [Slint](https://slint.dev) con la licenza royalty-free, che
-richiede di mostrare l'attribuzione a chi riceve l'applicazione.
+richiede di mostrare l'attribuzione a chi riceve l'applicazione: il badge di Slint
+andrà sulla pagina da cui si scarica l'exe.
 
 Logo e icona di Spotify sono marchi di Spotify AB, presi dai file ufficiali delle
 [linee guida per sviluppatori](https://developer.spotify.com/documentation/design)
