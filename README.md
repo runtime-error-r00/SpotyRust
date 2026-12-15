@@ -2,6 +2,8 @@
 
 **Lightweight Rust client for Spotify**
 
+[![Made with Slint](https://github.com/slint-ui/slint/raw/master/logo/MadeWithSlint-logo-whitebg.png)](https://slint.dev)
+
 Client desktop nativo e leggero per Spotify, scritto in Rust. Richiede un
 account Spotify Premium. Sistemi supportati: Windows 11 e Ubuntu.
 
@@ -168,8 +170,8 @@ Oxide è distribuito, a scelta di chi lo usa, con licenza [MIT](LICENSE-MIT) o
 ## Licenze di terze parti
 
 L'interfaccia usa [Slint](https://slint.dev) con la licenza royalty-free, che
-richiede di mostrare l'attribuzione a chi riceve l'applicazione: il badge di Slint
-andrà sulla pagina da cui si scarica l'exe.
+richiede di mostrare il suo badge sulla pagina da cui si scarica l'exe: è in cima
+a questo README e andrà anche sul sito.
 
 Logo e icona di Spotify sono marchi di Spotify AB, presi dai file ufficiali delle
 [linee guida per sviluppatori](https://developer.spotify.com/documentation/design)
