@@ -26,6 +26,8 @@ use crate::{
 
 /// Attesa dopo l'ultimo tasto, per non inviare una richiesta a lettera.
 const SEARCH_DELAY: Duration = Duration::from_millis(300);
+/// Ogni quanto riprovare a caricare le playlist se all'avvio mancava la rete.
+const OFFLINE_RETRY: Duration = Duration::from_secs(15);
 
 /// Misure in pixel logici, le stesse dei file .slint.
 const NAV_COVER: f32 = 24.0;
@@ -171,12 +173,50 @@ impl Library {
         self.set_state(LibraryState::Loading);
         let client = Arc::new(client);
         self.client.replace(Some(client.clone()));
-        if let Some(playlists) = self.run(async move { client.playlists().await }).await {
-            self.fill(Field::Playlists, playlists);
+        let request = client.clone();
+        match self.run(async move { request.playlists().await }).await {
+            Some(playlists) => self.fill(Field::Playlists, playlists),
+            None => self.spawn(self.clone().retry_playlists(client)),
         }
         // Senza rete si entra lo stesso; con l'accesso scaduto `run` ha tolto il client.
         if self.client().is_some() {
             self.set_state(LibraryState::Ready);
+        }
+    }
+
+    /// Senza mostrare altri errori: quello della prima richiesta è già a schermo.
+    async fn retry_playlists(self: Rc<Self>, client: Arc<Client>) {
+        loop {
+            let request = client.clone();
+            let attempt = self
+                .runtime
+                .spawn(async move {
+                    tokio::time::sleep(OFFLINE_RETRY).await;
+                    request.playlists().await
+                })
+                .await;
+            // Accesso cambiato o scaduto nel frattempo: ci pensa chi l'ha cambiato.
+            if !self
+                .client()
+                .is_some_and(|current| Arc::ptr_eq(&current, &client))
+            {
+                return;
+            }
+            match attempt {
+                Ok(Ok(playlists)) => {
+                    self.fill(Field::Playlists, playlists);
+                    let offline = sentence(&Error::Offline.to_string());
+                    self.with_window(|window| {
+                        if window.get_error() == offline.as_str() {
+                            window.set_error(Default::default());
+                        }
+                    });
+                    return;
+                }
+                Ok(Err(Error::Offline)) => {}
+                // Errore diverso dalla rete, o app in chiusura: riprovare non serve.
+                _ => return,
+            }
         }
     }
 
@@ -721,14 +761,7 @@ impl Library {
     }
 
     fn show_error(&self, error: &str) {
-        // Per convenzione Rust gli errori iniziano in minuscolo; a schermo no.
-        let mut chars = error.chars();
-        let error: String = chars
-            .next()
-            .into_iter()
-            .flat_map(char::to_uppercase)
-            .chain(chars)
-            .collect();
+        let error = sentence(error);
         self.with_window(|window| window.set_error(error.into()));
     }
 
@@ -769,6 +802,17 @@ fn matches(item: &TrackItem, filter: &str) -> bool {
         || [&item.title, &item.artist, &item.album]
             .iter()
             .any(|text| text.to_lowercase().contains(filter))
+}
+
+/// Per convenzione Rust gli errori iniziano in minuscolo; a schermo no.
+fn sentence(error: &str) -> String {
+    let mut chars = error.chars();
+    chars
+        .next()
+        .into_iter()
+        .flat_map(char::to_uppercase)
+        .chain(chars)
+        .collect()
 }
 
 #[cfg(test)]
