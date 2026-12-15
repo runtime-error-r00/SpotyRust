@@ -11,7 +11,7 @@ use std::{
 
 use player_core::{QueueItem, TrackUri};
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel, Weak};
-use spotify_api::{Client, Collection, Error, Track};
+use spotify_api::{Client, Collection, CollectionKind, Error, Track};
 use tokio::runtime::Handle;
 
 use crate::{
@@ -58,6 +58,9 @@ pub struct Library {
     playlists: Shelf,
     albums: Shelf,
     found_albums: Shelf,
+    artists: Shelf,
+    /// Album dell'artista aperto.
+    artist_albums: Shelf,
     found_tracks: Rc<VecModel<TrackItem>>,
     /// Tutti i brani della raccolta aperta; `shown` contiene quelli che passano il filtro.
     tracks: RefCell<Vec<TrackItem>>,
@@ -109,6 +112,8 @@ impl Library {
             playlists: Shelf::new(NAV_COVER),
             albums: Shelf::new(ALBUM_COVER),
             found_albums: Shelf::new(ALBUM_COVER),
+            artists: Shelf::new(ALBUM_COVER),
+            artist_albums: Shelf::new(ALBUM_COVER),
             found_tracks: Rc::default(),
             tracks: RefCell::default(),
             shown: Rc::default(),
@@ -120,6 +125,8 @@ impl Library {
         window.set_playlists(library.playlists.model());
         window.set_albums(library.albums.model());
         window.set_found_albums(library.found_albums.model());
+        window.set_artists(library.artists.model());
+        window.set_artist_albums(library.artist_albums.model());
         window.set_found_tracks(library.found_tracks.clone().into());
         window.set_tracks(library.shown.clone().into());
         window.set_queue(library.queue.clone().into());
@@ -252,6 +259,73 @@ impl Library {
                 }
             }
         });
+    }
+
+    pub fn show_artists(self: &Rc<Self>) {
+        self.with_window(|window| window.set_view(View::Artists));
+        let (library, Some(client)) = (self.clone(), self.client()) else {
+            return;
+        };
+        self.spawn(async move {
+            if let Some(artists) = library
+                .run(async move { client.followed_artists().await })
+                .await
+                && *library.artists.collections.borrow() != artists
+            {
+                library.fill(Field::Artists, artists);
+            }
+        });
+    }
+
+    /// Pagina dell'artista: i suoi album. Riproduci avvia l'artista come contesto.
+    pub fn show_artist(self: &Rc<Self>, index: i32) {
+        let artist = usize::try_from(index)
+            .ok()
+            .and_then(|index| self.artists.collections.borrow().get(index).cloned());
+        let (Some(artist), Some(client)) = (artist, self.client()) else {
+            return;
+        };
+        let request = next(&self.open_request);
+        // Senza brani, Riproduci non indica da dove partire.
+        self.tracks.borrow_mut().clear();
+        self.shown.set_vec(vec![]);
+        self.fill(Field::ArtistAlbums, vec![]);
+        self.opened.replace(Some(artist.clone()));
+        self.with_window(|window| {
+            window.set_view_title(artist.title.as_str().into());
+            window.set_view_subtitle("Artista".into());
+            window.set_view_cover(Image::default());
+            window.set_open_playlist(NO_PLAYLIST);
+            window.set_view(View::Artist);
+        });
+        let library = self.clone();
+        self.spawn(async move {
+            if let Some(url) = artist.cover.clone()
+                && let Some(image) = library.cover(url, HEADER_COVER).await
+                && library.open_request.get() == request
+            {
+                library.with_window(|window| window.set_view_cover(image));
+            }
+        });
+        let library = self.clone();
+        self.spawn(async move {
+            let CollectionKind::Artist(id) = &artist.kind else {
+                return;
+            };
+            let id = id.clone();
+            let albums = library
+                .run(async move { client.artist_albums(&id).await })
+                .await;
+            if let Some(albums) = albums
+                && library.open_request.get() == request
+            {
+                library.fill(Field::ArtistAlbums, albums);
+            }
+        });
+    }
+
+    pub fn show_artist_album(self: &Rc<Self>, index: i32) {
+        self.open_from(Field::ArtistAlbums, index);
     }
 
     fn open_from(self: &Rc<Self>, field: Field, index: i32) {
@@ -558,12 +632,18 @@ impl Library {
     /// Nome della playlist o dell'album, se è tra quelli già caricati.
     fn context_title(&self, uri: &str) -> Option<String> {
         let opened = self.opened.borrow().clone();
-        [&self.playlists, &self.albums, &self.found_albums]
-            .iter()
-            .flat_map(|shelf| shelf.collections.borrow().clone())
-            .chain(opened)
-            .find(|collection| collection.context_uri().as_deref() == Some(uri))
-            .map(|collection| collection.title)
+        [
+            &self.playlists,
+            &self.albums,
+            &self.found_albums,
+            &self.artists,
+            &self.artist_albums,
+        ]
+        .iter()
+        .flat_map(|shelf| shelf.collections.borrow().clone())
+        .chain(opened)
+        .find(|collection| collection.context_uri().as_deref() == Some(uri))
+        .map(|collection| collection.title)
     }
 
     fn show_result(&self, result: Result<(), player_core::PlayerError>) {
@@ -639,6 +719,8 @@ impl Library {
             Field::Playlists => &self.playlists,
             Field::Albums => &self.albums,
             Field::FoundAlbums => &self.found_albums,
+            Field::Artists => &self.artists,
+            Field::ArtistAlbums => &self.artist_albums,
         }
     }
 
@@ -777,6 +859,8 @@ enum Field {
     Playlists,
     Albums,
     FoundAlbums,
+    Artists,
+    ArtistAlbums,
 }
 
 fn next(counter: &Cell<u32>) -> u32 {

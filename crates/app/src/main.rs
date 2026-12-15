@@ -203,6 +203,18 @@ fn connect_library(window: &MainWindow, library: &Rc<Library>) {
         let library = library.clone();
         move |index| library.show_album(index)
     });
+    window.on_show_artists({
+        let library = library.clone();
+        move || library.show_artists()
+    });
+    window.on_show_artist({
+        let library = library.clone();
+        move |index| library.show_artist(index)
+    });
+    window.on_show_artist_album({
+        let library = library.clone();
+        move |index| library.show_artist_album(index)
+    });
     window.on_show_found_album({
         let library = library.clone();
         move |index| library.show_found_album(index)
