@@ -114,7 +114,8 @@ Se qualcosa non va, i log si attivano con `RUST_LOG=info` (in PowerShell
 livelli `debug` e `trace`: contengono il nome utente e possono contenere token.
 
 L'interfaccia è disegnata con la CPU: a finestra vuota occupa circa 23 MB contro i
-128 MB del renderer OpenGL. Durante la riproduzione, su Windows 11 in release
+128 MB del renderer OpenGL. Su Windows 11 in release, con le playlist e le copertine caricate e nessun brano
+in riproduzione: Oxide 63 MB, Soloist 71 MB. Durante la riproduzione
 (misure della Fase 2, senza libreria):
 
 | | RAM (working set) |
