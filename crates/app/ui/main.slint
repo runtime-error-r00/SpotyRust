@@ -140,6 +140,7 @@ component PlayerBar inherits Rectangle {
     callback seek(float);
     callback set-volume(float);
     callback toggle-queue();
+    callback toggle-mini();
 
     height: 80px;
     background: Theme.panel;
@@ -276,6 +277,79 @@ component PlayerBar inherits Rectangle {
                     clicked => { root.toggle-queue(); }
                 }
             }
+            VerticalLayout {
+                alignment: center;
+                IconButton {
+                    icon: Icons.mini;
+                    label: "Mini player";
+                    clicked => { root.toggle-mini(); }
+                }
+            }
+        }
+    }
+}
+
+// Sempre in primo piano: titolo, comandi e avanzamento, niente altro.
+component MiniPlayer inherits Rectangle {
+    in property <string> title;
+    in property <string> artist;
+    in property <image> cover;
+    in property <float> progress;
+    in property <bool> loaded;
+    in property <bool> playing;
+    callback toggle-play();
+    callback previous();
+    callback next();
+    callback expand();
+
+    background: Theme.panel;
+    VerticalLayout {
+        HorizontalLayout {
+            vertical-stretch: 1;
+            padding: 10px;
+            spacing: 8px;
+            VerticalLayout {
+                alignment: center;
+                Cover { size: 48px; source: root.cover; }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                spacing: 2px;
+                Label { text: root.title; overflow: elide; font-weight: 600; }
+                Muted { text: root.artist; overflow: elide; wrap: no-wrap; font-size: 12px; }
+            }
+            VerticalLayout {
+                alignment: center;
+                IconButton { icon: Icons.previous; filled: true; label: "Precedente"; enabled: root.loaded; clicked => { root.previous(); } }
+            }
+            VerticalLayout {
+                alignment: center;
+                IconButton {
+                    icon: root.playing ? Icons.pause : Icons.play;
+                    filled: true;
+                    label: root.playing ? "Pausa" : "Riproduci";
+                    enabled: root.loaded;
+                    clicked => { root.toggle-play(); }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                IconButton { icon: Icons.next; filled: true; label: "Successivo"; enabled: root.loaded; clicked => { root.next(); } }
+            }
+            VerticalLayout {
+                alignment: center;
+                IconButton { icon: Icons.expand; label: "Torna alla finestra intera"; clicked => { root.expand(); } }
+            }
+        }
+        Rectangle {
+            height: 3px;
+            background: Theme.raised;
+            Rectangle {
+                x: 0;
+                width: parent.width * root.progress;
+                background: Theme.accent;
+            }
         }
     }
 }
@@ -350,6 +424,8 @@ export component MainWindow inherits Window {
     in property <string> queue-context;
     in property <string> config-file;
     in-out property <bool> shortcuts-open;
+    in property <bool> mini;
+    callback toggle-mini();
 
     callback open-download-page();
     callback open-soloist-dir();
@@ -382,8 +458,9 @@ export component MainWindow inherits Window {
     title: "Oxide";
     preferred-width: 1280px;
     preferred-height: 800px;
-    min-width: 820px;
-    min-height: 600px;
+    min-width: root.mini ? 300px : 820px;
+    min-height: root.mini ? 68px : 600px;
+    always-on-top: root.mini;
     background: Theme.background;
     forward-focus: keys;
 
@@ -424,6 +501,11 @@ export component MainWindow inherits Window {
             root.queue-open = !root.queue-open;
             return true;
         }
+        if (Keys.hit(Keys.map.mini-player, event)) {
+            root.shortcuts-open = false;
+            root.toggle-mini();
+            return true;
+        }
         if (Keys.hit(Keys.map.shortcuts, event)) {
             root.shortcuts-open = !root.shortcuts-open;
             return true;
@@ -462,7 +544,22 @@ export component MainWindow inherits Window {
             reject
         }
 
+        if root.mini: MiniPlayer {
+            title: root.track-title;
+            artist: root.track-artist;
+            cover: root.track-cover;
+            progress: root.progress;
+            loaded: root.loaded;
+            playing: root.playing;
+            toggle-play => { root.toggle-play(); }
+            previous => { root.previous(); }
+            next => { root.next(); }
+            expand => { root.toggle-mini(); }
+        }
+
+        // Nascosta e non tolta: ricerca, filtro e scorrimento restano come erano.
         VerticalLayout {
+            visible: !root.mini;
             HorizontalLayout {
                 vertical-stretch: 1;
                 Sidebar {
@@ -653,6 +750,7 @@ export component MainWindow inherits Window {
                 seek(fraction) => { root.seek(fraction); }
                 set-volume(value) => { root.set-volume(value); }
                 toggle-queue => { root.queue-open = !root.queue-open; }
+                toggle-mini => { root.toggle-mini(); }
             }
         }
 

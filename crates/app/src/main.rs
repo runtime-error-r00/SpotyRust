@@ -36,6 +36,9 @@ const REDIRECT_URI: &str = "http://127.0.0.1:8000/callback";
 /// Quanto aspettare, alla chiusura, che i task in corso si fermino.
 const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(1);
 
+const MINI_WIDTH: f32 = 380.0;
+const MINI_HEIGHT: f32 = 71.0;
+
 fn main() -> anyhow::Result<()> {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("off"))
         // Questi crate scrivono il token di accesso nei log.
@@ -62,7 +65,10 @@ fn main() -> anyhow::Result<()> {
     // Scrive i tasti predefiniti nel file, così l'utente trova cosa cambiare.
     let written = std::fs::read_to_string(paths.config_file())
         .is_ok_and(|text| text.contains("\"shortcuts\""));
-    if loaded_ok && !written && let Err(e) = config.save(&paths) {
+    if loaded_ok
+        && !written
+        && let Err(e) = config.save(&paths)
+    {
         log::warn!("{e:#}");
     }
     let player = SharedPlayer::default();
@@ -111,6 +117,7 @@ fn main() -> anyhow::Result<()> {
     window.on_open_dashboard(opener(&window, DASHBOARD_PAGE.into()));
     connect_library(&window, &library);
     connect_player(&window, &library, &player, duration);
+    connect_mini_player(&window);
 
     window.run()?;
     // Ferma anche Soloist se stava ancora aspettando l'abbinamento. L'accesso alla
@@ -120,6 +127,29 @@ fn main() -> anyhow::Result<()> {
 }
 
 /// Azione di un pulsante che apre una pagina o una cartella.
+/// Rimpicciolisce la finestra e la riporta com'era, anche se era ingrandita.
+fn connect_mini_player(window: &MainWindow) {
+    let weak = window.as_weak();
+    let normal = Cell::new(None);
+    window.on_toggle_mini(move || {
+        let Some(window) = weak.upgrade() else {
+            return;
+        };
+        let os = window.window();
+        let mini = !window.get_mini();
+        // Prima i limiti di dimensione, poi la dimensione.
+        window.set_mini(mini);
+        if mini {
+            normal.set(Some((os.size(), os.is_maximized())));
+            os.set_maximized(false);
+            os.set_size(slint::LogicalSize::new(MINI_WIDTH, MINI_HEIGHT));
+        } else if let Some((size, maximized)) = normal.take() {
+            os.set_size(size);
+            os.set_maximized(maximized);
+        }
+    });
+}
+
 fn opener(window: &MainWindow, target: OsString) -> impl Fn() + use<> + 'static {
     let window = window.as_weak();
     move || {
