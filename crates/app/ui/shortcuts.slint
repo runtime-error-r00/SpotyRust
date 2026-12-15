@@ -40,6 +40,15 @@ export component ShortcutHelp inherits Rectangle {
     callback close();
 
     background: #000000a0;
+    // Compare sfumando.
+    opacity: 0;
+    animate opacity { duration: Theme.quick; }
+    // Cambiata in `init` non si animerebbe: serve un primo fotogramma trasparente.
+    Timer {
+        interval: 1ms;
+        running: root.opacity == 0;
+        triggered => { root.opacity = 1; }
+    }
     TouchArea { clicked => { root.close(); } }
 
     Rectangle {

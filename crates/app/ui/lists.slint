@@ -88,6 +88,7 @@ component Row inherits Rectangle {
     callback picked();
     callback activated();
     background: selected || touch.has-hover ? Theme.raised : transparent;
+    animate background { duration: Theme.quick; }
     border-radius: 4px;
     accessible-role: list-item;
     accessible-item-selected: selected;

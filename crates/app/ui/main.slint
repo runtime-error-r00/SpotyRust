@@ -361,6 +361,14 @@ component QueuePanel inherits Rectangle {
 
     width: 300px;
     background: Theme.panel;
+    opacity: 0;
+    animate opacity { duration: Theme.quick; }
+    // Cambiata in `init` non si animerebbe: serve un primo fotogramma trasparente.
+    Timer {
+        interval: 1ms;
+        running: root.opacity == 0;
+        triggered => { root.opacity = 1; }
+    }
     VerticalLayout {
         padding: 16px;
         spacing: 12px;

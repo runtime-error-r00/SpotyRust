@@ -12,6 +12,8 @@ export global Theme {
     // Parte già suonata della riga in corso.
     out property <color> played: #172a36;
     out property <color> error: #ff9d94;
+    // Durata delle transizioni: con il disegno via CPU costano solo mentre durano.
+    out property <duration> quick: 120ms;
 }
 
 export global Icons {

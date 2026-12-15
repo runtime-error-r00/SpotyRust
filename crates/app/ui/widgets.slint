@@ -94,6 +94,7 @@ export component Action inherits Pressable {
     in property <bool> primary;
     height: 36px;
     background: !root.enabled ? Theme.panel : root.primary ? Theme.accent : root.hovered ? Theme.line : Theme.raised;
+    animate background { duration: Theme.quick; }
     HorizontalLayout {
         padding-left: 16px;
         padding-right: 16px;
@@ -114,6 +115,7 @@ export component IconButton inherits Pressable {
     width: 32px;
     height: 32px;
     background: root.hovered ? Theme.raised : transparent;
+    animate background { duration: Theme.quick; }
     Icon {
         commands: root.icon;
         filled: root.filled;
@@ -129,6 +131,7 @@ export component NavItem inherits Pressable {
     in property <image> cover;
     height: 36px;
     background: root.selected || root.hovered ? Theme.raised : transparent;
+    animate background { duration: Theme.quick; }
     HorizontalLayout {
         padding-left: 10px;
         padding-right: 10px;
