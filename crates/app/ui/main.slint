@@ -425,6 +425,9 @@ export component MainWindow inherits Window {
     in property <string> config-file;
     in-out property <bool> shortcuts-open;
     in property <bool> mini;
+    // La musica è comandata da un altro dispositivo dello stesso account.
+    in property <bool> elsewhere;
+    callback play-here();
     callback toggle-mini();
 
     callback open-download-page();
@@ -580,6 +583,11 @@ export component MainWindow inherits Window {
                         text: root.message;
                         action: "Pagina di download";
                         clicked => { root.open-download-page(); }
+                    }
+                    if root.elsewhere && root.playing: Banner {
+                        text: "La musica sta suonando su un altro dispositivo.";
+                        action: "Suona qui";
+                        clicked => { root.play-here(); }
                     }
                     if root.error != "": Banner {
                         text: root.error;

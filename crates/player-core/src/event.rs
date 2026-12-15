@@ -44,6 +44,10 @@ pub enum PlayerEvent {
         /// URI della playlist o dell'album da cui proseguono, se c'è.
         context: Option<String>,
     },
+    /// Se `here` è falso la musica è comandata da un altro dispositivo dello stesso account.
+    Device {
+        here: bool,
+    },
     /// Testo già pronto per l'utente; `track` manca se l'errore non riguarda un brano.
     Error {
         track: Option<TrackUri>,

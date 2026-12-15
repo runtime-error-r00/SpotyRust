@@ -263,6 +263,7 @@ fn connect_player(
         }
     }));
     window.on_next(command(|_, player| player.next()));
+    window.on_play_here(command(|_, player| player.play_here()));
     window.on_previous(command(|_, player| player.previous()));
     window.on_toggle_shuffle(command(|window, player| {
         player.set_shuffle(!window.get_shuffle())
@@ -351,6 +352,7 @@ async fn show_events(
                 });
             }
             PlayerEvent::Queue { upcoming, context } => library.show_queue(upcoming, context),
+            PlayerEvent::Device { here } => window.set_elsewhere(!here),
             PlayerEvent::TrackEnded { .. } => {
                 window.set_loaded(false);
                 window.set_playing(false);

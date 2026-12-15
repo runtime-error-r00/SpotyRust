@@ -18,7 +18,8 @@ const END_TOLERANCE: Duration = Duration::from_secs(3);
 
 pub struct State {
     /// Se `false`, lo stato riguarda un altro dispositivo dello stesso account.
-    active: bool,
+    /// `None` finché Soloist non lo comunica.
+    active: Option<bool>,
     /// Brano corrente e sua durata (zero se sconosciuta).
     item: Option<(TrackUri, Duration)>,
     status: Status,
@@ -42,7 +43,7 @@ struct Anchor {
 impl State {
     pub fn new(now: Instant) -> Self {
         Self {
-            active: false,
+            active: None,
             item: None,
             status: Status::Idle,
             shown: None,
@@ -71,7 +72,7 @@ impl State {
                 options,
                 is_active,
             } => {
-                self.active = is_active;
+                self.set_active(is_active, &mut out);
                 let (old_volume, ..) = self.settings;
                 self.set_settings(volume.map_or(old_volume, from_percent), options, &mut out);
                 self.set_context(context, &mut out);
@@ -111,7 +112,7 @@ impl State {
                 out.push(self.queue_event());
             }
             Event::AuthState { is_active, .. } | Event::DeviceChanged { is_active } => {
-                self.active = is_active;
+                self.set_active(is_active, &mut out);
             }
             Event::Other => {}
         }
@@ -133,7 +134,14 @@ impl State {
     }
 
     pub fn is_active(&self) -> bool {
-        self.active
+        self.active == Some(true)
+    }
+
+    fn set_active(&mut self, active: bool, out: &mut Vec<PlayerEvent>) {
+        if self.active != Some(active) {
+            self.active = Some(active);
+            out.push(PlayerEvent::Device { here: active });
+        }
     }
 
     pub fn is_playing(&self) -> bool {
@@ -497,6 +505,18 @@ mod tests {
             }]
         ));
         assert!(h.at(2, options).is_empty());
+    }
+
+    #[test]
+    fn device_changes_are_reported_once() {
+        let mut h = Harness::new();
+        let elsewhere = r#"{"type":"device_changed","is_active":false}"#;
+        assert_eq!(h.at(0, elsewhere), [PlayerEvent::Device { here: false }]);
+        assert!(h.at(1, elsewhere).is_empty());
+        assert_eq!(
+            h.at(2, r#"{"type":"device_changed","is_active":true}"#),
+            [PlayerEvent::Device { here: true }]
+        );
     }
 
     #[test]

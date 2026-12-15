@@ -36,6 +36,7 @@ pub enum Request {
     Shuffle(bool),
     Repeat(Repeat),
     Queue(TrackUri),
+    PlayHere,
 }
 
 pub async fn open(port: u16) -> Result<Socket, SoloistError> {
@@ -194,6 +195,7 @@ impl Session {
             Request::Queue(track) => commands.push(Command::AddToQueue {
                 uri: track.as_str().to_owned(),
             }),
+            Request::PlayHere => commands.push(Command::Activate),
         }
     }
 

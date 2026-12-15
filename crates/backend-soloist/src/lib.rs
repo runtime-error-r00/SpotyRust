@@ -159,6 +159,10 @@ impl Player for SoloistPlayer {
     fn add_to_queue(&self, track: &TrackUri) -> Result<(), PlayerError> {
         self.send(Request::Queue(track.clone()))
     }
+
+    fn play_here(&self) -> Result<(), PlayerError> {
+        self.send(Request::PlayHere)
+    }
 }
 
 /// Affida la API key a Soloist, che la conserva nella propria cartella dati. Passa

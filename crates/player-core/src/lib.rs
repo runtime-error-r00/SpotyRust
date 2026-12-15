@@ -41,6 +41,8 @@ pub trait Player: Send + Sync {
     fn set_shuffle(&self, enabled: bool) -> Result<(), PlayerError>;
     fn set_repeat(&self, repeat: Repeat) -> Result<(), PlayerError>;
     fn add_to_queue(&self, track: &TrackUri) -> Result<(), PlayerError>;
+    /// Sposta qui la musica che suona su un altro dispositivo.
+    fn play_here(&self) -> Result<(), PlayerError>;
 }
 
 #[derive(Debug, thiserror::Error)]
