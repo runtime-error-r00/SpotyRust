@@ -25,3 +25,9 @@ jobs:
         with:
           draft: true
           files: oxide-${{ github.ref_name }}-windows-x64.zip
+          # La licenza royalty-free di Slint chiede il badge dove si scarica l'exe.
+          body: |
+            [![Made with Slint](https://github.com/slint-ui/slint/raw/master/logo/MadeWithSlint-logo-whitebg.png)](https://slint.dev)
+
+            Estrai lo zip e avvia `oxide.exe`. Serve Spotify Premium; la prima
+            configurazione (Soloist e Client ID della Web API) è spiegata nel README.
