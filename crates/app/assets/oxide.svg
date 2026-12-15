@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1E2026"/>
+      <stop offset="1" stop-color="#07080B"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.22"/>
+      <stop offset="0.35" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+    <radialGradient id="led" cx="0.5" cy="1.05" r="0.75">
+      <stop offset="0" stop-color="#2E9BFF" stop-opacity="0.55"/>
+      <stop offset="1" stop-color="#2E9BFF" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="halo" cx="0.48" cy="0.48" r="0.5">
+      <stop offset="0" stop-color="#5AB8F5" stop-opacity="0.22"/>
+      <stop offset="1" stop-color="#5AB8F5" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="face" x1="0.15" y1="0" x2="0.85" y2="1">
+      <stop offset="0" stop-color="#B8E6FF"/>
+      <stop offset="0.5" stop-color="#5AB8F5"/>
+      <stop offset="1" stop-color="#2A7FD0"/>
+    </linearGradient>
+  </defs>
+  <rect width="256" height="256" rx="56" fill="url(#bg)"/>
+  <rect width="256" height="256" rx="56" fill="url(#led)"/>
+  <circle cx="128" cy="124" r="120" fill="url(#halo)"/>
+  <rect x="1.5" y="1.5" width="253" height="253" rx="54.5" fill="none" stroke="url(#rim)" stroke-width="3"/>
+  <polygon points="128.0,44.0 200.7,86.0 200.7,170.0 128.0,212.0 55.3,170.0 55.3,86.0" fill="none" stroke="#FFFFFF" stroke-width="18" stroke-linejoin="round"/>
+  <polygon points="102.7,91 161.3,128 102.7,165" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="6" stroke-linejoin="round"/>
+</svg>

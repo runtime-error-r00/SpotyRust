@@ -404,6 +404,7 @@ component QueuePanel inherits Rectangle {
 }
 
 export component MainWindow inherits Window {
+    icon: @image-url("../assets/oxide.svg");
     in property <Screen> screen: Screen.connecting;
     in property <string> message: "Avvio...";
     in-out property <string> error;
